@@ -5,10 +5,11 @@ import {
 } from 'three'
 import { chainLine, dnaPath, FOCUS, nucleosomes, onCore, pairFrames, TARGET_OUT, type Nucleosome } from '../dna.ts'
 import { ANGSTROM, HELIX, NM } from '../sizes.ts'
-import { ballAt, balls, flat, many, random, sticks, type Scene } from './kit.ts'
+import { ballAt, balls, many, PHONE, random, sticks, type Making } from './kit.ts'
+import { matte, type Look } from '../look.ts'
 
-const HISTONES = ['#5f7fd6', '#4fae8c', '#d3a13f', '#c66a5b']
-export const BASES = { A: '#55b36a', T: '#e0605a', G: '#e6b33d', C: '#4f86dd' }
+const HISTONES = ['#6f86c9', '#5fa58d', '#cda25a', '#c27a6b']
+export const BASES = { A: '#6cb07c', T: '#d47068', G: '#dcb357', C: '#6590d2' }
 const STRANDS = ['#c9cde0', '#9aa2c8']
 const DNA = '#b4bad6'
 /** Nucleosomes with a drawn double helix, counted from the target in both directions. */
@@ -41,11 +42,12 @@ const tube = (points: Vector3[], radius: number, material: Material, perPoint = 
 
 const every = (points: Vector3[], n: number) => points.filter((_, i) => i % n === 0 || i === points.length - 1)
 
-export function chromatin(): Scene {
+export function* chromatin(): Making {
+  yield
   const rand = random(11)
   const materials: Material[] = []
-  const paint = (color: string) => {
-    const m = flat(color)
+  const paint = (color: string, look?: Look) => {
+    const m = matte(color, look)
     materials.push(m)
     return m
   }
@@ -57,11 +59,14 @@ export function chromatin(): Scene {
 
   const row = nucleosomes(-60, 150)
   const middle = 60
+  yield
   const all = histones(row)
-  chain.add(...balls(protein, all.matrices, (p) => p.distanceTo(FOCUS) < 45, [8, 2], all.colors))
+  chain.add(...balls(protein, all.matrices, (p) => p.distanceTo(FOCUS) < 45, PHONE ? [5, 1] : [8, 2], all.colors))
 
+  yield
   // Plain DNA before and after the detailed part. All three are cut from one path, so the ends meet.
   const path = dnaPath(row)
+  yield
   const nearest = (p: Vector3, list: Vector3[]) => {
     let best = 0
     list.forEach((q, i) => {
@@ -72,13 +77,18 @@ export function chromatin(): Scene {
   const from = nearest(onCore(row[middle - DETAILED], 0), path)
   const to = nearest(onCore(row[middle + DETAILED], 0), path)
   const radius = HELIX / NM / 2
-  chain.add(tube(every(path.slice(0, from + 1), 4), radius, plain, 1.5), tube(every(path.slice(to), 4), radius, plain, 1.5))
+  yield
+  chain.add(tube(every(path.slice(0, from + 1), 4), radius, plain, 1.5))
+  yield
+  chain.add(tube(every(path.slice(to), 4), radius, plain, 1.5))
 
+  yield
   const detail = path.slice(from, to + 1)
   const focus = nearest(FOCUS, detail)
   // Put a base pair exactly at the focus.
   const shift = FOCUS.clone().sub(detail[focus])
   detail.forEach((p) => p.add(shift))
+  yield
   const frames = pairFrames(detail, focus, TARGET_OUT)
   const A = ANGSTROM / NM
   const STRAND = 0.15
@@ -110,8 +120,9 @@ export function chromatin(): Scene {
       bars.push([point(-1.9 * A, side * 5.1 * A), strands[s][i]])
     }
   })
+  yield
   chain.add(
-    many(new BoxGeometry(1, 1, 1), paint('#ffffff'), boxes, colors),
+    many(new BoxGeometry(1, 1, 1), paint('#ffffff', { box: true }), boxes, colors),
     sticks(bars, 0.07, paint(DNA)),
     tube(strands[0], STRAND, paint(STRANDS[0]), 3, 8),
     tube(strands[1], STRAND, paint(STRANDS[1]), 3, 8),
@@ -124,7 +135,8 @@ export function chromatin(): Scene {
   ]
   const proteinBehind: Matrix4[] = []
   const colorsBehind: string[] = []
-  places.forEach(([x, y, z, tilt], c) => {
+  for (const [c, [x, y, z, tilt]] of places.entries()) {
+    yield
     const line = (s: number, out = new Vector3()) => {
       chainLine(s * (c % 2 ? -1 : 1) + c * 90, out)
       const bend = new Vector3(s, out.y, out.z * 0.4)
@@ -135,7 +147,7 @@ export function chromatin(): Scene {
     proteinBehind.push(...h.matrices)
     colorsBehind.push(...h.colors)
     chain.add(tube(every(dnaPath(other), 5), radius, plainBehind, 1.5, 5))
-  })
+  }
   chain.add(many(new IcosahedronGeometry(1, 1), proteinShade, proteinBehind, colorsBehind))
 
   chain.position.copy(FOCUS).negate()
@@ -145,6 +157,6 @@ export function chromatin(): Scene {
     group,
     unit: NM,
     size: 1200 * NM,
-    fades: materials.map((material) => ({ material, stops: [[7.5e-9, 1], [3.1e-9, 0]] as [number, number][] })),
+    fades: materials.map((material) => ({ material, stops: [[1.25e-5, 0], [6e-6, 1], [7.5e-9, 1], [3.1e-9, 0]] as [number, number][] })),
   }
 }

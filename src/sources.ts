@@ -60,7 +60,7 @@ export const SOURCES: Source[] = [
     size: '5 to 24 nm',
     title: 'Ou et al., ChromEMT. Science 357, 2017',
     link: 'https://doi.org/10.1126/science.aag0025',
-    note: 'In the view of the nucleus the threads are 24 nm thick.',
+    note: 'In the view of the nucleus the threads are 10 to 24 nm thick.',
   },
   {
     what: 'DNA between two nucleosomes',
@@ -116,37 +116,37 @@ export const STOPS: Stop[] = [
     title: 'A man',
     size: '1.76 m tall',
     text: 'Scroll, and the camera flies into him, down to the atoms of his DNA.',
-    simplified: 'He has average measures and is built from balls, tubes and boxes. No organs are drawn.',
+    simplified: 'He has average measures; his shape between them and his simple face are drawn by eye, and his chest is flatter than the mean. In the opening, the layers of skin, fat and muscle and the bones are drawn by eye. No organs are drawn.',
   },
   {
     title: 'His hip bone',
     size: 'rim 16.9 mm thick',
     text: 'Bones are not solid. The hip bone is one of the places where an adult makes blood.',
-    simplified: 'Only the upper rim is drawn. Its width, height and thickness are measured, its curve is drawn by eye.',
+    simplified: 'Only the upper rim has measured width, height and thickness. Its curve and the other bones are drawn by eye.',
   },
   {
     title: 'Inside the bone',
     size: 'struts 0.12 mm thick',
     text: 'A sponge of thin struts. The gaps between them, half a millimetre wide, are full of marrow.',
-    simplified: 'Real struts are irregular, and many are plates. We left out the ones in the way of the camera, and drew marrow only in the gap we fly into.',
+    simplified: 'The struts are drawn about one and a half times as thick as measured, and thicker still where they meet, so that the sponge reads as one piece. In real bone many are plates. We left out the ones in the way of the camera, and drew marrow only in the gap we fly into.',
   },
   {
     title: 'The bone marrow',
-    size: 'yellow fat cells 57 µm',
+    size: 'pale fat cells 57 µm',
     text: 'Fat cells, young blood cells and finished red blood cells, the small red discs.',
-    simplified: 'Real marrow is packed tight and has blood vessels. All young blood cells have the size of the one we fly to, and the colours are made up.',
+    simplified: 'Real marrow is packed tight and has blood vessels. Here it is opened like a funnel, with loose cells in front. All young blood cells have the size of the one we fly to, and the colours are made up.',
   },
   {
     title: 'Erythroblast',
     size: '13.5 µm wide',
     text: 'This young cell will become a red blood cell. A mature red blood cell has no nucleus: the cell pushes it out on the way.',
-    simplified: 'It is a perfect ball with nothing inside but the nucleus. Where the nucleus sits in it is drawn by eye.',
+    simplified: 'It is a perfect ball with a corner cut out, and it holds only mitochondria (green) and small grains besides the nucleus. Their number, size and places, and where the nucleus sits, are drawn by eye.',
   },
   {
     title: 'Its nucleus',
     size: '8 µm wide',
     text: 'About two metres of DNA are folded up in here, in 46 pieces.',
-    simplified: 'Only a small part of the DNA is drawn, in loose threads. In a real cell it fills the nucleus, and at this stage it already begins to gather in clumps. The pores in the wall are left out.',
+    simplified: 'Only a small part of the DNA is drawn as threads. Where it is dense it is drawn as solid patches, most of them along the wall; their shapes are made up. The wall is cut open and drawn too thick, and its pores are left out.',
   },
   {
     title: 'Along the chromatin',
@@ -176,7 +176,7 @@ export const STOPS: Stop[] = [
 
 export const ALSO_SIMPLIFIED = [
   'The ruler is right for things at the depth of the middle of the picture. Nearer things look larger, farther things smaller.',
-  'Skin, bone, the cell wall and the wall of the nucleus fade as the camera comes close, so that it can pass.',
+  'The body, the hip bone, the marrow, the cell and the nucleus are cut open to show what is inside. A thin film marks some of what was cut away. The parts fade as the camera comes close.',
   'Everything stands still. Colours are chosen to tell things apart.',
   'The sizes are averages from different people and cells, not from one man.',
   'Parts of the body without a source, such as the shape of the face, are drawn by eye.',
