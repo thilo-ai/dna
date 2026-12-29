@@ -1,0 +1,244 @@
+/* The latin file of Jost has c and a separate accent but no ć, and browsers put the two together wrongly. This takes the real letter from latin-ext. */
+@font-face {
+  font-family: 'Jost Latin Ext';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/jost/files/jost-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+100-17F;
+}
+
+:root {
+  color-scheme: dark;
+  --ink: #f3efe6;
+  --quiet: #b9b4c2;
+  --back: #07070c;
+  --accent: #ffc27a;
+  font-family: 'Jost Latin Ext', 'Jost Variable', system-ui, sans-serif;
+  font-size: 1.0625rem;
+  line-height: 1.45;
+  color: var(--ink);
+  background: var(--back);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* As long as the journey. The picture stays in place inside it and leaves with the last stop. */
+.track {
+  position: absolute;
+  inset: 0;
+}
+
+.stage {
+  position: sticky;
+  top: 0;
+  height: 100lvh;
+}
+
+.view {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+h1 {
+  position: absolute;
+  top: 1.6rem;
+  left: clamp(1rem, 4vw, 3.5rem);
+  max-width: 17ch;
+  font-size: clamp(1.5rem, 2.6vw, 2.2rem);
+  font-weight: 500;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+
+.journey {
+  position: relative;
+  pointer-events: none;
+}
+
+.journey section {
+  position: relative;
+  height: 200vh;
+  padding-left: clamp(1rem, 4vw, 3.5rem);
+}
+
+.card {
+  position: sticky;
+  top: 50vh;
+  translate: -1rem -50%;
+  width: min(21rem, 30vw);
+  padding: 1rem;
+  border-radius: 12px;
+  background: #0d0c14d0;
+  pointer-events: auto;
+}
+
+.card h2 {
+  font-size: 1.7rem;
+  font-weight: 500;
+  line-height: 1.15;
+}
+
+.card p + p {
+  margin-top: 0.7rem;
+}
+
+.size {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.simplified {
+  font-size: 0.92rem;
+  color: var(--quiet);
+}
+
+.simplified strong {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.ruler {
+  position: absolute;
+  right: clamp(1rem, 4vw, 3.5rem);
+  bottom: 1.4rem;
+  width: 23rem;
+  padding: 0.6rem 0.7rem;
+  border-radius: 12px;
+  background: #0d0c14d0;
+  pointer-events: none;
+}
+
+.ruler canvas {
+  display: block;
+  width: 100%;
+}
+
+.ruler-total {
+  display: block;
+  padding-left: 0.3rem;
+  font-size: 0.92rem;
+  color: var(--quiet);
+  font-variant-numeric: tabular-nums;
+}
+
+#sources,
+footer {
+  padding-inline: max(clamp(1rem, 4vw, 3.5rem), (100vw - 52rem) / 2);
+  background: #12111b;
+}
+
+#sources {
+  padding-block: 4rem 3rem;
+}
+
+#sources h2 {
+  margin-bottom: 1rem;
+  font-size: 1.7rem;
+  font-weight: 500;
+  line-height: 1.15;
+}
+
+#sources dl + h2 {
+  margin-top: 3rem;
+}
+
+footer {
+  padding-block: 1.4rem;
+  font-size: 0.92rem;
+  color: var(--quiet);
+}
+
+.broken {
+  position: absolute;
+  top: 40vh;
+  right: 2rem;
+  max-width: 24rem;
+}
+
+dl > div {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  gap: 0.2rem 1.2rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid #ffffff1f;
+}
+
+dt {
+  font-weight: 500;
+}
+
+dd > * {
+  display: block;
+}
+
+dd > span:last-child:not(.size) {
+  color: var(--quiet);
+  font-size: 0.95rem;
+}
+
+ul {
+  padding-left: 1.1rem;
+}
+
+li + li {
+  margin-top: 0.35rem;
+}
+
+/* Tall screens: the text goes below the picture, the ruler above it. */
+@media (max-aspect-ratio: 9/10) {
+  :root {
+    font-size: 1rem;
+  }
+
+  h1 {
+    top: 7rem;
+    font-size: 1.35rem;
+  }
+
+  .journey section {
+    padding-inline: 1rem;
+  }
+
+  .card {
+    top: calc(100svh - 1rem);
+    translate: 0 -100%;
+    width: 100%;
+    max-width: 34rem;
+    padding: 0.8rem 1rem;
+  }
+
+  .card h2 {
+    font-size: 1.35rem;
+  }
+
+  .card p + p {
+    margin-top: 0.35rem;
+  }
+
+  .ruler {
+    top: 0.8rem;
+    bottom: auto;
+    left: 1rem;
+    right: auto;
+    width: min(22rem, calc(100vw - 2rem));
+  }
+
+  dl > div {
+    grid-template-columns: 1fr;
+  }
+}
