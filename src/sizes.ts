@@ -3,7 +3,6 @@
 export const MM = 1e-3
 export const UM = 1e-6
 export const NM = 1e-9
-export const ANGSTROM = 1e-10
 
 /** Means of 4,082 men, ANSUR II. */
 export const MAN = {
@@ -60,12 +59,8 @@ export const NUCLEUS_OFFSET = 1.15 * UM
 
 export const FIBRE = 24 * NM
 
-export const CORE_BP = 147
-export const LINKER_BP = 50
-export const WRAP_RADIUS = 4.14 * NM
-export const WRAP_PITCH = 2.62 * NM
-export const WRAP_TURNS = 1.65
-
+/** Width of the double helix where it is drawn as a plain tube. Its other sizes are measured in the structure files. */
 export const HELIX = 2.04 * NM
-export const RISE = 0.34 * NM
-export const BP_PER_TURN = 10.4
+
+/** Radii of the atoms, van der Waals. */
+export const VAN_DER_WAALS = { C: 0.17 * NM, N: 0.155 * NM, O: 0.152 * NM, P: 0.18 * NM }

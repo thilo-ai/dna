@@ -1,6 +1,9 @@
 // The camera path: one continuous curve through all scenes, in metres from the A–T pair at the end.
 import { Vector3 } from 'three'
-import { CHAIN_STEP, chainLine, TARGET_ALONG, TARGET_AXIS, TARGET_CENTRE, TARGET_OUT, FOCUS } from './dna.ts'
+import {
+  chainLine, CHAIN_STEP, CORE_BP, CORE_MIDDLE, FOCUS, HISTONES, LINKER_MIDDLE, PAIR, place, REPEAT_BP, strandPoints, TARGET_ACROSS, TARGET_ALONG, TARGET_AXIS, TARGET_BACK,
+  TARGET_CENTRE,
+} from './dna.ts'
 import { MAN, NM, NUCLEUS, UM } from './sizes.ts'
 
 /** The body is turned so that the camera reaches the hip bone from its outer side. */
@@ -27,7 +30,26 @@ interface Key {
 
 const mix = (a: Vector3, b: Vector3, k: number) => a.clone().multiplyScalar(1 - k).addScaledVector(b, k).normalize()
 const nucleosomeCentre = TARGET_CENTRE.clone().sub(FOCUS).multiplyScalar(NM)
-export const CHAIN_START = 100 * CHAIN_STEP * NM
+export const CHAIN_START = 420 * NM
+
+const degrees = (a: number) => (a * Math.PI) / 180
+
+/** Shows the nucleosome from its back, almost along its edge: both turns of the DNA run past in front, side by side, around the proteins. */
+const NUCLEOSOME_FROM = TARGET_AXIS.clone()
+  .multiplyScalar(Math.cos(degrees(80)))
+  .addScaledVector(TARGET_BACK.clone().applyAxisAngle(TARGET_AXIS, degrees(-12)), Math.sin(degrees(80)))
+const NUCLEOSOME_UP = tilted(TARGET_AXIS.clone().projectOnPlane(NUCLEOSOME_FROM).normalize(), NUCLEOSOME_FROM, 14)
+
+/** From the side of the double helix, where no other part of the chain is in the way. It rises from left to right. */
+const HELIX_FROM = new Vector3(0.1, -0.2, 1).projectOnPlane(TARGET_ALONG).normalize()
+const HELIX_UP = tilted(TARGET_ALONG, HELIX_FROM, 38)
+/** Straight down the helix: the pair lies flat in the picture, turned so that it suits a phone and a wide screen. */
+const PAIR_UP = tilted(TARGET_ACROSS, TARGET_ALONG, 50)
+
+/** The direction that has to be up for `line` to rise at this angle in the picture, seen from `from`. */
+function tilted(line: Vector3, from: Vector3, angle: number): Vector3 {
+  return line.clone().multiplyScalar(Math.sin(degrees(angle))).addScaledVector(from.clone().cross(line), Math.cos(degrees(angle)))
+}
 
 export const KEYS: Key[] = [
   { distance: 3.5, look: inBody(-HIP.x, MAN.stature / 2 - HIP.y, 0), from: inBody(0.12, 0.02, 1), up: Y },
@@ -36,34 +58,50 @@ export const KEYS: Key[] = [
   { distance: 4.2e-4, look: new Vector3(), from: new Vector3(-0.04, 0.04, 1), up: Y },
   { distance: 3.5e-5, look: new Vector3(0, 0, -1.5 * UM), from: new Vector3(-0.08, 0.05, 1), up: Y },
   { distance: 1.56e-5, look: NUCLEUS_CENTRE, from: new Vector3(0, 0, 1), up: Y },
-  { distance: 2.6e-7, look: new Vector3(), along: CHAIN_START, from: new Vector3(0.75, 0.3, 1), up: Y },
-  { distance: 2.7e-8, look: nucleosomeCentre, from: mix(TARGET_OUT, TARGET_AXIS, 0.52), up: mix(TARGET_AXIS, TARGET_OUT, 0.1) },
-  { distance: 1.15e-8, look: new Vector3(), from: mix(TARGET_OUT, TARGET_AXIS, 0.12), up: TARGET_AXIS },
-  // Straight down the helix, with the pair lying level: up is the side of the major groove.
-  { distance: 2.3e-9, look: TARGET_OUT.clone().multiplyScalar(-0.03 * NM), from: TARGET_ALONG, up: TARGET_OUT },
+  { distance: 1.7e-7, look: new Vector3(), along: CHAIN_START, from: new Vector3(0.75, 0.3, 1), up: Y },
+  { distance: 2.3e-8, look: nucleosomeCentre, from: NUCLEOSOME_FROM, up: NUCLEOSOME_UP },
+  { distance: 1.5e-8, look: new Vector3(), from: HELIX_FROM, up: HELIX_UP },
+  { distance: 3.2e-9, look: new Vector3(), from: TARGET_ALONG, up: PAIR_UP },
 ]
 KEYS.forEach((k) => k.from.normalize())
 
+/** From this stop on the camera waits at every stop, as long as its text is there. */
+export const RESTS_FROM = 6
+/** How long it waits before and after the middle of the text, in stops. */
+const REST = [0.29, 0.31]
+
 const smooth = (x: number) => x * x * (3 - 2 * x)
+const unit = (x: number) => Math.min(1, Math.max(0, x))
 
 const logs = KEYS.map((k) => Math.log(k.distance))
 const gaps = logs.slice(1).map((l, i) => l - logs[i])
 /** Slopes that keep the distance shrinking all the way (Fritsch–Carlson, harmonic mean). */
 const slopes = logs.map((_, i) => {
-  if (i === 0 || i === logs.length - 1) return 0
+  if (i === 0 || i >= RESTS_FROM) return 0
   return (2 * gaps[i - 1] * gaps[i]) / (gaps[i - 1] + gaps[i])
 })
 
+/** The stop behind the camera, and how far it is on its way to the next one, 0 to 1. */
+export function wayAt(t: number): { i: number; x: number; length: number } {
+  const i = Math.min(Math.floor(t), KEYS.length - 2)
+  const start = i >= RESTS_FROM ? REST[1] : 0
+  const length = 1 - start - (i + 1 >= RESTS_FROM ? REST[0] : 0)
+  return { i, x: unit((t - i - start) / length), length }
+}
+
 /** t runs from 0 (the body) to KEYS.length - 1 (the pair). */
 export function distanceAt(t: number): number {
-  const i = Math.min(Math.floor(t), KEYS.length - 2)
-  const x = t - i
+  const { i, x, length } = wayAt(t)
   const x2 = x * x
   const x3 = x2 * x
   return Math.exp(
-    logs[i] * (2 * x3 - 3 * x2 + 1) + slopes[i] * (x3 - 2 * x2 + x) + logs[i + 1] * (3 * x2 - 2 * x3) + slopes[i + 1] * (x3 - x2),
+    logs[i] * (2 * x3 - 3 * x2 + 1) + slopes[i] * length * (x3 - 2 * x2 + x) + logs[i + 1] * (3 * x2 - 2 * x3) + slopes[i + 1] * length * (x3 - x2),
   )
 }
+
+/** While the camera waits it goes slowly around the thing, by this angle to both sides. */
+export const SWAY = degrees(8)
+const swayAt = (t: number) => SWAY * Math.sin(2 * Math.PI * t) * smooth(unit((t - RESTS_FROM + 0.55) / 0.3))
 
 export interface View {
   distance: number
@@ -73,18 +111,35 @@ export interface View {
 }
 
 export function viewAt(t: number): View {
-  const i = Math.min(Math.floor(t), KEYS.length - 2)
+  const { i, x } = wayAt(t)
   const a = KEYS[i]
   const b = KEYS[i + 1]
-  const k = smooth(t - i)
+  const k = smooth(x)
   const distance = distanceAt(t)
   // The middle of the picture moves in proportion to the distance, so the target stays in view.
   const look = new Vector3()
     .addScaledVector(a.look, ((1 - k) * distance) / a.distance)
     .addScaledVector(b.look, (k * distance) / b.distance)
-  const s = ((a.along ?? 0) * (1 - k) + (b.along ?? 0) * k) / NM
+  // The way along the chain ends early, so that the detailed DNA appears around the place where the camera stays.
+  const early = b.along === undefined ? smooth(unit(x / 0.6)) : k
+  const s = ((a.along ?? 0) * (1 - early) + (b.along ?? 0) * early) / NM
   look.addScaledVector(chainLine(s).sub(chainLine(0)), NM)
-  const from = mix(a.from, b.from, k)
   const up = mix(a.up, b.up, k)
-  return { distance, look, from, up: up.addScaledVector(from, -up.dot(from)).normalize() }
+  const from = mix(a.from, b.from, k)
+  up.addScaledVector(from, -up.dot(from)).normalize()
+  return { distance, look, from: from.applyAxisAngle(up, swayAt(t)), up }
 }
+
+// ---- What has to be in the picture at the stops where the camera waits, as points in metres from the pair.
+
+const chainPoints = () => {
+  const middle = Math.round(CHAIN_START / NM / CHAIN_STEP)
+  const points: Vector3[] = []
+  for (let k = middle - 7; k <= middle + 7; k++) points.push(CORE_MIDDLE.clone().applyMatrix4(place(k, CORE_MIDDLE)))
+  return points
+}
+const nucleosomePoints = () => [...([0, 1] as const).flatMap((s) => strandPoints(s, 0, CORE_BP - 1)), ...HISTONES.flat().filter((_, i) => i % 5 === 0)].map((p) => p.applyMatrix4(place(0, CORE_MIDDLE)))
+const helixPoints = () => ([0, 1] as const).flatMap((s) => strandPoints(s, CORE_BP, REPEAT_BP - 1)).map((p) => p.applyMatrix4(place(0, LINKER_MIDDLE)))
+export const SUBJECTS: Vector3[][] = [chainPoints(), nucleosomePoints(), helixPoints()]
+  .map((points) => points.map((p) => p.clone().sub(FOCUS).multiplyScalar(NM)))
+  .concat([PAIR.atoms.map((a) => a.at.clone().multiplyScalar(NM))])

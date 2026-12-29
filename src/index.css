@@ -76,6 +76,12 @@ h1 {
   padding-left: clamp(1rem, 4vw, 3.5rem);
 }
 
+/* Here the camera waits at every stop. The text comes when it has arrived and goes before it moves on. */
+.journey .rest {
+  height: 300vh;
+  padding-block: 66vh 22vh;
+}
+
 .card {
   position: sticky;
   top: 50vh;
@@ -212,6 +218,10 @@ li + li {
 
   .journey section {
     padding-inline: 1rem;
+  }
+
+  .journey .rest {
+    padding-block: 114vh 0;
   }
 
   .card {

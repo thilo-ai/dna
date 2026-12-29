@@ -1,154 +1,340 @@
 // Scales 6 to 8, nanometres: the chromatin chain, one nucleosome on it, and the double helix.
-// The double helix is only drawn where the camera comes close enough to tell it from a plain tube.
+// Everything is built from the atom positions in 1AOI and 1BNA. Strands, bases and single atoms are only drawn where
+// the camera comes close enough to tell them from a plain tube.
+import { BufferGeometry, Color, Float32BufferAttribute, Group, IcosahedronGeometry, Matrix4, Mesh, Sphere, Vector3 } from 'three'
+import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {
-  BoxGeometry, CatmullRomCurve3, Group, IcosahedronGeometry, Matrix4, Mesh, TubeGeometry, Vector3, type BufferGeometry, type Material,
-} from 'three'
-import { chainLine, dnaPath, FOCUS, nucleosomes, onCore, pairFrames, TARGET_OUT, type Nucleosome } from '../dna.ts'
-import { ANGSTROM, HELIX, NM } from '../sizes.ts'
-import { ballAt, balls, many, PHONE, random, sticks, type Making } from './kit.ts'
+  bondsOf, chainLine, CHAIN_STEP, CORE_BP, CORE_MIDDLE, FOCUS, HISTONES, LINKER_MIDDLE, middleAt, place, REPEAT, REPEAT_BP, smooth, strand, strandPoints, TARGET,
+} from '../dna.ts'
+import { HELIX, NM, VAN_DER_WAALS } from '../sizes.ts'
+import { letter, type Element, type Letter } from '../structures.ts'
+import { ballAt, many, PHONE, sticks, surface, Threads, type Fade, type Grid, type Making } from './kit.ts'
 import { matte, type Look } from '../look.ts'
+import { BOND_RADIUS, SHRINK } from './pair.ts'
 
-const HISTONES = ['#6f86c9', '#5fa58d', '#cda25a', '#c27a6b']
-export const BASES = { A: '#6cb07c', T: '#d47068', G: '#dcb357', C: '#6590d2' }
+/** H3, H4, H2A, H2B. */
+const HISTONE_COLORS = ['#6f86c9', '#5fa58d', '#cda25a', '#c27a6b']
+const BASES: Record<Letter, string> = { A: '#6cb07c', T: '#d47068', G: '#dcb357', C: '#6590d2' }
 const STRANDS = ['#c9cde0', '#9aa2c8']
 const DNA = '#b4bad6'
-/** Nucleosomes with a drawn double helix, counted from the target in both directions. */
-const DETAILED = 5
+/**
+ * Repeats with strands, bases and finer proteins, counted from the target. On the way to one nucleosome the camera looks
+ * along the chain towards smaller numbers. There the detail goes on until the chain is lost in the light behind it.
+ */
+const DETAILED = PHONE ? [-30, 12] : [-24, 12]
+/** The chain goes on to both sides until it is out of sight. */
+const [FIRST, LAST] = [Math.round(-630 / CHAIN_STEP), Math.round(1100 / CHAIN_STEP)]
 
-/** Eight balls, one per histone, together as large as the protein core. */
-export const HISTONE_RADIUS = 1.55
-const HISTONE_RING = 1.62
+/** Detailed repeats that are drawn or left out together. */
+const GROUP = 5
 
-function histones(row: Nucleosome[]): { matrices: Matrix4[]; colors: string[] } {
-  const matrices: Matrix4[] = []
-  const colors: string[] = []
-  for (const n of row)
-    for (let i = 0; i < 8; i++) {
-      const layer = i < 4 ? -1 : 1
-      const angle = ((i % 4) / 4) * 2 * Math.PI + (layer * Math.PI) / 8
-      const at = n.centre
-        .clone()
-        .addScaledVector(n.dyad, HISTONE_RING * Math.cos(angle))
-        .addScaledVector(n.third, HISTONE_RING * Math.sin(angle))
-        .addScaledVector(n.axis, layer * 1.2)
-      matrices.push(ballAt(at, HISTONE_RADIUS))
-      colors.push(HISTONES[i % 4])
-    }
-  return { matrices, colors }
+type Stops = Fade['stops']
+const START: Stops = [[1.25e-5, 0], [6e-6, 1]]
+const END: Stops = [[8e-9, 1], [3.9e-9, 0]]
+/** The plain shapes lie over the detailed ones like a skin. First the detail comes up under it, then the skin slowly dissolves. */
+const [HIDDEN, READY, BARE] = [1.05e-7, 7.5e-8, 3e-8]
+/** At the nucleosome a faint sleeve is left around the DNA, so that its two turns are easy to follow. It goes on the way to the double helix. */
+const SLEEVE: Stops = [[2.8e-8, 0.36], [2.25e-8, 0.36], [1.56e-8, 0]]
+/** The same once more, where the double helix is made of atoms: they come up under the strands and bases, which then dissolve. */
+const [ATOMS_HIDDEN, ATOMS_READY, ATOMS_BARE] = [2.25e-8, 2.05e-8, 1.56e-8]
+
+const STRAND = 0.15
+/** Where the atoms are drawn, the strand is only a thin line through the phosphorus atoms. */
+const THIN = 0.06
+
+/** A soft skin around atoms: the sum of one round hill per atom, measured on a grid. */
+function skin(atoms: Vector3[], step: number, soft: number): Grid {
+  const margin = 2.5 * soft + 2 * step
+  const low = [0, 1, 2].map((c) => Math.min(...atoms.map((p) => p.getComponent(c))) - margin) as Grid['low']
+  const size = [0, 1, 2].map((c) => Math.ceil((Math.max(...atoms.map((p) => p.getComponent(c))) + margin - low[c]) / step) + 1) as Grid['size']
+  const values = new Float32Array(size[0] * size[1] * size[2])
+  const reach = Math.ceil((2.5 * soft) / step)
+  for (const p of atoms) {
+    const [x, y, z] = [0, 1, 2].map((c) => (p.getComponent(c) - low[c]) / step)
+    const [i, j, k] = [Math.round(x), Math.round(y), Math.round(z)]
+    for (let c = k - reach; c <= k + reach; c++)
+      for (let b = j - reach; b <= j + reach; b++)
+        for (let a = i - reach; a <= i + reach; a++) {
+          if (a < 0 || b < 0 || c < 0 || a >= size[0] || b >= size[1] || c >= size[2]) continue
+          const away = ((a - x) ** 2 + (b - y) ** 2 + (c - z) ** 2) * step * step
+          values[a + size[0] * (b + size[1] * c)] += Math.exp(-away / (soft * soft))
+        }
+  }
+  return { low, step, size, values }
 }
 
-const tube = (points: Vector3[], radius: number, material: Material, perPoint = 1, sides = 6): Mesh<BufferGeometry> =>
-  new Mesh(new TubeGeometry(new CatmullRomCurve3(points), Math.round(points.length * perPoint), radius, sides), material)
+function painted(geometry: BufferGeometry, color: string): BufferGeometry {
+  const { r, g, b } = new Color(color)
+  const count = geometry.getAttribute('position').count
+  geometry.setAttribute('color', new Float32BufferAttribute(Array.from({ length: count }, () => [r, g, b]).flat(), 3))
+  return geometry
+}
 
-const every = (points: Vector3[], n: number) => points.filter((_, i) => i % n === 0 || i === points.length - 1)
+/** The eight histones of one nucleosome, each with its measured shape. `soft` rounds it off and must be larger than `step`. */
+function* histones(step: number, soft: number): Generator<void, BufferGeometry, void> {
+  // Inside a protein there are about 56 atoms per cubic nanometre. The skin is where the hills add up to a fifth of that.
+  const level = 0.22 * 56 * Math.PI ** 1.5 * soft ** 3
+  const parts: BufferGeometry[] = []
+  for (const [i, atoms] of HISTONES.entries()) {
+    const grid = skin(atoms, step, soft)
+    yield
+    parts.push(painted(yield* surface(grid, level), HISTONE_COLORS[i % 4]))
+    yield
+  }
+  return mergeGeometries(parts)
+}
+
+/** The links from the strands to the bases. */
+function links(from: number, to: number): BufferGeometry {
+  const threads = new Threads()
+  for (const s of [0, 1] as const) {
+    const color = new Color(STRANDS[s])
+    const line = strand(s, from, to, 4)
+    for (let i = from; i < to; i++) {
+      const sugar = REPEAT[i][s].atoms.get("C1'")!
+      const near = line.reduce((best, p) => (p.distanceToSquared(sugar) < best.distanceToSquared(sugar) ? p : best))
+      threads.add([near, sugar], [0.07, 0.07], [color, color], PHONE ? 3 : 5)
+    }
+  }
+  return threads.build()
+}
+
+/** Every base as a flat plate with the outline of its atoms. */
+function* plates(from: number, to: number): Generator<void, BufferGeometry, void> {
+  const parts: BufferGeometry[] = []
+  for (let i = from; i < to; i++) {
+    if (i % 12 === 0) yield
+    for (const residue of REPEAT[i]) {
+      // The atoms of the sugar have a prime in their name, those of the phosphate a P.
+      const atoms = [...residue.atoms].filter(([name]) => !/['P]/.test(name)).map(([, at]) => at)
+      const middle = atoms.reduce((s, p) => s.add(p), new Vector3()).divideScalar(atoms.length)
+      const a = residue.atoms.get('N1')!
+      const up = residue.atoms.get('N3')!.clone().sub(a).cross(residue.atoms.get('C5')!.clone().sub(a)).normalize()
+      const corners = atoms.flatMap((p) => {
+        const out = p.clone().addScaledVector(p.clone().sub(middle).normalize(), 0.04)
+        return [out.clone().addScaledVector(up, 0.08), out.addScaledVector(up, -0.08)]
+      })
+      parts.push(painted(new ConvexGeometry(corners), BASES[letter(residue)]))
+    }
+  }
+  return mergeGeometries(parts)
+}
+
+/** Something that is drawn with another material in different parts of its length. */
+interface Part {
+  /** Rings of the thread. */
+  from: number
+  to: number
+}
 
 export function* chromatin(): Making {
   yield
-  const rand = random(11)
-  const materials: Material[] = []
-  const paint = (color: string, look?: Look) => {
-    const m = matte(color, look)
-    materials.push(m)
-    return m
+  const fades: Fade[] = []
+  const paint = (color: string, stops: Stops, look?: Look) => {
+    const material = matte(color, look)
+    fades.push({ material, stops })
+    return material
   }
-  const protein = paint('#ffffff')
-  const plain = paint(DNA)
-  const plainBehind = paint('#747a9c')
-  const proteinShade = paint('#8a8a96')
+  /** Something that dissolves evenly: only its front is seen, never one part of it through another. */
+  const dissolving = (color: string, stops: Stops, from: number, to: number, look?: Look) => {
+    const depth = paint(color, [[from, 0], [from * 0.9999, 0.99], [to, 0.99], [to * 0.9999, 0]], look)
+    // Never quite solid, so that it is drawn in its turn among the dissolving things. It has no colour anyway.
+    depth.colorWrite = false
+    return { color: paint(color, stops, look), depth }
+  }
+  const colored: Look = { vertexColors: true }
+  const plain = paint(DNA, [...START, ...END])
+  const protein = paint('#ffffff', [...START, ...END], colored)
+  const plainSkin = dissolving(DNA, [...START, [READY, 1], ...SLEEVE], READY, SLEEVE[2][0])
+  const proteinSkin = dissolving('#ffffff', [...START, [READY, 1], [BARE, 0]], READY, BARE, colored)
+  const detail = paint('#ffffff', [[HIDDEN, 0], [READY, 1], ...END], colored)
+  const strandSkin = dissolving('#ffffff', [[HIDDEN, 0], [READY, 1], [ATOMS_READY, 1], [ATOMS_BARE, 0]], ATOMS_READY, ATOMS_BARE, colored)
+  const atomStops: Stops = [[ATOMS_HIDDEN, 0], [ATOMS_READY, 1], ...END]
   const chain = new Group()
 
-  const row = nucleosomes(-60, 150)
-  const middle = 60
-  yield
-  const all = histones(row)
-  chain.add(...balls(protein, all.matrices, (p) => p.distanceTo(FOCUS) < 45, PHONE ? [5, 1] : [8, 2], all.colors))
-
-  yield
-  // Plain DNA before and after the detailed part. All three are cut from one path, so the ends meet.
-  const path = dnaPath(row)
-  yield
-  const nearest = (p: Vector3, list: Vector3[]) => {
-    let best = 0
-    list.forEach((q, i) => {
-      if (q.distanceToSquared(p) < list[best].distanceToSquared(p)) best = i
-    })
-    return best
+  /** Puts a dissolving thing into the scene: first its depth, after what is inside it, and then its colour. */
+  const addSkin = (order: number, skin: { color: ReturnType<typeof matte>; depth: ReturnType<typeof matte> }, make: (material: ReturnType<typeof matte>) => Mesh) => {
+    const depth = make(skin.depth)
+    depth.renderOrder = order
+    const color = make(skin.color)
+    color.renderOrder = order + 1
+    chain.add(depth, color)
   }
-  const from = nearest(onCore(row[middle - DETAILED], 0), path)
-  const to = nearest(onCore(row[middle + DETAILED], 0), path)
-  const radius = HELIX / NM / 2
-  yield
-  chain.add(tube(every(path.slice(0, from + 1), 4), radius, plain, 1.5))
-  yield
-  chain.add(tube(every(path.slice(to), 4), radius, plain, 1.5))
-
-  yield
-  const detail = path.slice(from, to + 1)
-  const focus = nearest(FOCUS, detail)
-  // Put a base pair exactly at the focus.
-  const shift = FOCUS.clone().sub(detail[focus])
-  detail.forEach((p) => p.add(shift))
-  yield
-  const frames = pairFrames(detail, focus, TARGET_OUT)
-  const A = ANGSTROM / NM
-  const STRAND = 0.15
-  const strandAt = radius - STRAND
-  const sugar = Math.hypot(2.48, 5.35)
-  const strands: Vector3[][] = [[], []]
-  const bars: [Vector3, Vector3][] = []
-  const boxes: Matrix4[] = []
-  const colors: string[] = []
-  frames.forEach((f, i) => {
-    const point = (x: number, y: number) => f.at.clone().addScaledVector(f.x, x).addScaledVector(f.y, y)
-    const kind = i === focus ? 'A' : 'ACGT'[Math.floor(rand() * 4)]
-    const pair = { A: 'AT', T: 'TA', G: 'GC', C: 'CG' }[kind] as 'AT' | 'TA' | 'GC' | 'CG'
-    for (const [s, side] of [[0, 1], [1, -1]] as const) {
-      strands[s].push(point((-2.48 / sugar) * strandAt, ((side * 5.35) / sugar) * strandAt))
-      if (i === focus) continue // This one is drawn as atoms.
-      const base = pair[s] as keyof typeof BASES
-      const large = base === 'A' || base === 'G'
-      // The large base reaches past the middle: the two meet 0.94 Å off centre.
-      const length = (large ? 5.35 + 0.94 : 5.35 - 0.94) * A
-      const mid = (5.35 * A - length / 2) * side
-      boxes.push(
-        new Matrix4()
-          .makeBasis(f.x, f.y, f.z)
-          .multiply(new Matrix4().makeScale(4.6 * A, length, 2.2 * A))
-          .setPosition(point(-0.4 * A, mid)),
-      )
-      colors.push(BASES[base])
-      bars.push([point(-1.9 * A, side * 5.1 * A), strands[s][i]])
+  /** Shows only a part of a long thread. All parts share the same points, so there is no gap between them. */
+  const part = (thread: BufferGeometry, sides: number, { from, to }: Part) => {
+    const piece = new BufferGeometry()
+    for (const name of ['position', 'normal', 'color']) piece.setAttribute(name, thread.getAttribute(name))
+    piece.setIndex(thread.getIndex())
+    piece.setDrawRange(from * sides * 6, (to - from) * sides * 6)
+    // Only as large as this part, so that it can be left out while it is outside the picture.
+    const points: Vector3[] = []
+    for (let ring = from; ring <= to; ring += 4) points.push(new Vector3().fromBufferAttribute(piece.getAttribute('position'), Math.min(ring, to) * sides))
+    piece.boundingSphere = new Sphere().setFromPoints(points)
+    piece.boundingSphere.radius += 3
+    return piece
+  }
+  const shown = (geometry: BufferGeometry, material: ReturnType<typeof matte>) => new Mesh(geometry, material)
+  /** The same thing in many places, in groups that are left out while they are outside the picture. */
+  const grouped = (geometry: BufferGeometry, material: ReturnType<typeof matte>, places: Matrix4[], size: number) => {
+    for (let i = 0; i < places.length; i += size) {
+      const mesh = many(geometry, material, places.slice(i, i + size))
+      mesh.frustumCulled = true
+      chain.add(mesh)
     }
-  })
+  }
+
+  // Each piece is built once and then put in many places.
+  const cores = new Map<number, Matrix4>()
+  const linkers = new Map<number, Matrix4>()
+  for (let k = FIRST; k <= LAST; k++) {
+    if (k % 20 === 0) yield
+    cores.set(k, place(k, CORE_MIDDLE))
+    linkers.set(k, place(k, LINKER_MIDDLE))
+  }
+  const pick = (places: Map<number, Matrix4>, wanted: (k: number) => boolean) => [...places].filter(([k]) => wanted(k)).map(([, m]) => m)
+  const detailed = (k: number) => k >= DETAILED[0] && k <= DETAILED[1]
+
+  const [coarse, coarsest, fine] = [yield* histones(PHONE ? 0.8 : 0.65, 0.8), yield* histones(1.3, 1), yield* histones(PHONE ? 0.36 : 0.3, 0.36)]
+  grouped(coarse, protein, pick(cores, (k) => k < DETAILED[0]), 20)
+  grouped(coarse, protein, pick(cores, (k) => k > DETAILED[1]), 20)
+  grouped(fine, detail, pick(cores, detailed), GROUP)
+  addSkin(3, proteinSkin, (m) => many(coarse, m, pick(cores, detailed)))
   yield
-  chain.add(
-    many(new BoxGeometry(1, 1, 1), paint('#ffffff', { box: true }), boxes, colors),
-    sticks(bars, 0.07, paint(DNA)),
-    tube(strands[0], STRAND, paint(STRANDS[0]), 3, 8),
-    tube(strands[1], STRAND, paint(STRANDS[1]), 3, 8),
-  )
+
+  // The whole chain is one plain tube, as wide as the double helix, so it has no joints that could open.
+  const radius = HELIX / NM / 2
+  const white = new Color('#ffffff')
+  /** Middles of the double helix, evenly spread over the two pieces of a repeat. */
+  const middles = (perPoint: number) => {
+    const spread = (from: number, to: number) => {
+      const count = Math.round((to - from) / perPoint)
+      return Array.from({ length: count }, (_, n) => middleAt(Math.round(from + ((n + 0.5) * (to - from)) / count)))
+    }
+    return { core: spread(0, CORE_BP), linker: spread(CORE_BP, REPEAT_BP) }
+  }
+  const dense = middles(PHONE ? 4 : 3)
+  yield
+  const loose = middles(6)
+  yield
+  const run = (points: typeof dense, coreAt: Matrix4, linkerAt: Matrix4) => [
+    ...points.core.map((p) => p.clone().applyMatrix4(coreAt)),
+    ...points.linker.map((p) => p.clone().applyMatrix4(linkerAt)),
+  ]
+  const TUBE_SIDES = PHONE ? 7 : 9
+  const tube = new Threads()
+  const middle = [...cores].flatMap(([k, m]) => run(dense, m, linkers.get(k)!))
+  yield* tube.grow(middle, () => radius, () => white, TUBE_SIDES)
+  const tubeThread = yield* tube.built()
+  yield
+  const perRepeat = dense.core.length + dense.linker.length
+  // From the first detailed nucleosome to the end of the last one.
+  const [from, to] = [(DETAILED[0] - FIRST) * perRepeat, (DETAILED[1] - FIRST) * perRepeat + dense.core.length]
+  chain.add(shown(part(tubeThread, TUBE_SIDES, { from: 0, to: from }), plain), shown(part(tubeThread, TUBE_SIDES, { from: to, to: middle.length - 1 }), plain))
+  addSkin(5, plainSkin, (m) => shown(part(tubeThread, TUBE_SIDES, { from, to }), m))
+
+  // The detailed DNA under it. The strands, too, run through without a joint.
+  yield
+  const ks = [...cores.keys()].filter(detailed)
+  const PER_PAIR = PHONE ? 2 : 3
+  const STRAND_SIDES = PHONE ? 5 : 6
+  const thin = new Threads()
+  const strands = new Threads()
+  const steps = (ks.length * REPEAT_BP - 3) * PER_PAIR
+  // The linker where the journey ends, in rings of the strands. The line below starts at base pair 1.
+  const here = { from: ((0 - DETAILED[0]) * REPEAT_BP + CORE_BP - 2) * PER_PAIR, to: ((1 - DETAILED[0]) * REPEAT_BP - 1) * PER_PAIR }
+  for (const s of [0, 1] as const) {
+    const own = strandPoints(s, 0, REPEAT_BP - 1)
+    const points = ks.flatMap((k) => own.map((p, i) => p.clone().applyMatrix4((i < CORE_BP ? cores : linkers).get(k)!)))
+    yield
+    const line = smooth(points, 1, points.length - 2, PER_PAIR)
+    yield
+    const color = new Color(STRANDS[s])
+    yield* strands.grow(line, () => STRAND, () => color, STRAND_SIDES)
+    // Between the atoms the strand gets thin. At both ends it is as thick as the strand it continues.
+    const width = (i: number) => {
+      const t = Math.min(1, Math.max(0, Math.min(i - here.from, here.to - i) / (2.5 * PER_PAIR)))
+      return STRAND + (THIN - STRAND) * t * t * (3 - 2 * t)
+    }
+    const near = line.slice(here.from, here.to + 1)
+    thin.add(near, near.map((_, i) => width(i + here.from)), near.map(() => color), STRAND_SIDES)
+  }
+  const strandThread = yield* strands.built()
+  yield
+  for (const s of [0, 1]) {
+    const start = s * steps
+    const size = GROUP * REPEAT_BP * PER_PAIR
+    for (const side of [{ from: 0, to: here.from }, { from: here.to, to: steps }])
+      for (let from = side.from; from < side.to; from += size)
+        chain.add(shown(part(strandThread, STRAND_SIDES, { from: start + from, to: start + Math.min(from + size, side.to) }), detail))
+    addSkin(1, strandSkin, (m) => shown(part(strandThread, STRAND_SIDES, { from: start + here.from, to: start + here.to }), m))
+  }
+  yield
+  const nearCores = pick(cores, detailed)
+  const otherLinkers = pick(linkers, (k) => detailed(k) && k !== 0 && k !== DETAILED[1])
+  const linkerLinks = links(CORE_BP, REPEAT_BP)
+  yield
+  const linkerPlates = yield* plates(CORE_BP, REPEAT_BP)
+  const coreLinks = links(0, CORE_BP)
+  yield
+  for (const geometry of [coreLinks, yield* plates(0, CORE_BP)]) grouped(geometry, detail, nearCores, GROUP)
+  for (const geometry of [linkerLinks, linkerPlates]) grouped(geometry, detail, otherLinkers, GROUP)
+  for (const geometry of [linkerLinks, linkerPlates]) addSkin(1, strandSkin, (m) => many(geometry, m, [linkers.get(0)!]))
+  yield
+
+  // The linker where the journey ends: every atom of the four copies of 1BNA.
+  const byElement: Record<Element, { places: Matrix4[]; colors: string[] }> = { C: { places: [], colors: [] }, N: { places: [], colors: [] }, O: { places: [], colors: [] }, P: { places: [], colors: [] } }
+  const rods: [Vector3, Vector3][] = []
+  for (let from = CORE_BP; from < REPEAT_BP; from += 12) {
+    yield
+    const atoms = REPEAT.slice(from, from + 12).flatMap((pair, n) =>
+      pair.flatMap((residue, s) =>
+        [...residue.atoms].map(([name, at]) => ({ at, target: from + n === TARGET, element: name[0] as Element, color: /['P]/.test(name) ? STRANDS[s] : BASES[letter(residue)] })),
+      ),
+    )
+    for (const { at, target, element, color } of atoms) {
+      if (target) continue // This pair is drawn in its own scene.
+      byElement[element].places.push(ballAt(at, (VAN_DER_WAALS[element] / NM) * SHRINK))
+      byElement[element].colors.push(color)
+    }
+    for (const [a, b] of bondsOf(atoms.map((a) => a.at))) if (!atoms[a].target || !atoms[b].target) rods.push([atoms[a].at, atoms[b].at])
+  }
+  const atoms = new Group()
+  atoms.applyMatrix4(linkers.get(0)!)
+  const ball = new IcosahedronGeometry(1, 2)
+  const atom = paint('#ffffff', atomStops)
+  for (const { places, colors } of Object.values(byElement)) atoms.add(many(ball, atom, places, colors))
+  atoms.add(sticks(rods, BOND_RADIUS, paint(DNA, atomStops), 8))
+  chain.add(atoms, shown(thin.build(), paint('#ffffff', atomStops, colored)))
 
   // Other chains behind the one we follow. Their line keeps clear of it.
-  const places: [number, number, number, number][] = [
+  const ways: [number, number, number, number][] = [
     [120, 150, -190, 0.35], [-60, -170, -260, -0.5], [420, -140, -210, 0.8], [640, 170, -240, -0.25], [260, 30, -330, 0.1],
     [880, -120, -200, 0.45], [1120, 90, -260, -0.6],
   ]
-  const proteinBehind: Matrix4[] = []
-  const colorsBehind: string[] = []
-  for (const [c, [x, y, z, tilt]] of places.entries()) {
+  const coresBehind: Matrix4[] = []
+  const behind = new Threads()
+  const reach = Math.round(232 / CHAIN_STEP)
+  for (const [c, [x, y, z, tilt]] of ways.entries()) {
     yield
     const line = (s: number, out = new Vector3()) => {
       chainLine(s * (c % 2 ? -1 : 1) + c * 90, out)
       const bend = new Vector3(s, out.y, out.z * 0.4)
       return out.copy(bend.applyAxisAngle(new Vector3(0, 0, 1), tilt)).add(new Vector3(x, y, z))
     }
-    const other = nucleosomes(-22, 22, line)
-    const h = histones(other)
-    proteinBehind.push(...h.matrices)
-    colorsBehind.push(...h.colors)
-    chain.add(tube(every(dnaPath(other), 5), radius, plainBehind, 1.5, 5))
+    const points: Vector3[] = []
+    for (let k = -reach; k <= reach; k++) {
+      const at = place(k, CORE_MIDDLE, line)
+      coresBehind.push(at)
+      points.push(...run(loose, at, place(k, LINKER_MIDDLE, line)))
+    }
+    yield
+    yield* behind.grow(points, () => radius, () => white, 5)
   }
-  chain.add(many(new IcosahedronGeometry(1, 1), proteinShade, proteinBehind, colorsBehind))
+  yield
+  // They are gone before the detail shows, so plain and detailed DNA are never side by side.
+  const gone: Stops = [...START, [1.5e-7, 1], [READY, 0]]
+  chain.add(many(coarsest, paint('#8a8a96', gone, colored), coresBehind), shown(yield* behind.built(), paint('#747a9c', gone)))
 
   chain.position.copy(FOCUS).negate()
   const group = new Group().add(chain)
@@ -157,6 +343,6 @@ export function* chromatin(): Making {
     group,
     unit: NM,
     size: 1200 * NM,
-    fades: materials.map((material) => ({ material, stops: [[1.25e-5, 0], [6e-6, 1], [7.5e-9, 1], [3.1e-9, 0]] as [number, number][] })),
+    fades,
   }
 }

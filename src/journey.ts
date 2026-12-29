@@ -1,5 +1,6 @@
 import { Matrix4, PerspectiveCamera, Scene as World, Vector3, WebGLRenderer } from 'three'
 import { FOV } from './ruler.ts'
+import { frameAt, framesFor, type Frame, type Room } from './frame.ts'
 import { viewAt } from './path.ts'
 import { backdrop, lights, setFrame, setLight } from './look.ts'
 import { opacityAt, PHONE, type Scene } from './scenes/kit.ts'
@@ -12,7 +13,8 @@ import { chromatin } from './scenes/chromatin.ts'
 import { pair } from './scenes/pair.ts'
 
 export interface Journey {
-  resize(width: number, height: number): void
+  /** `rooms`: the parts of the screen that the text leaves free, for the stops where the camera waits. */
+  resize(width: number, height: number, rooms: Room[]): void
   /** Draws the picture at t and answers how far the middle of the picture is, in metres. */
   draw(t: number): number
   /** Draws with fewer pixels from now on, because the pictures come too slowly. */
@@ -77,25 +79,18 @@ export function createJourney(canvas: HTMLCanvasElement, changed: () => void): J
   const fit = () => {
     renderer.setPixelRatio(Math.min(devicePixelRatio, SHARPNESS[sharp]))
     renderer.setSize(cssWidth, cssHeight, false)
-    const ratio = renderer.getPixelRatio()
-    setFrame((cssWidth / 2) * ratio, cssHeight * (camera.aspect < 0.9 ? 0.63 : 0.5) * ratio, cssHeight * ratio, ratio)
   }
   let height = 1
-  let narrow = 1
+  let frames: Frame[] = []
   const turn = new Matrix4()
   const origin = new Vector3()
 
   return {
-    resize(width, h) {
+    resize(width, h, rooms) {
       height = h
       ;[cssWidth, cssHeight] = [width, h]
       camera.aspect = width / h
-      // On tall screens the camera stays further back, so the width still fits.
-      narrow = Math.max(1, 1.15 / camera.aspect)
-      // Leave room for the text at the bottom of tall screens. This moves the picture without scaling it.
-      if (camera.aspect < 0.9) camera.setViewOffset(width, h, 0, h * 0.13, width, h)
-      else camera.clearViewOffset()
-      camera.updateProjectionMatrix()
+      frames = framesFor(width, h, rooms)
       fit()
     },
     faster() {
@@ -106,8 +101,13 @@ export function createJourney(canvas: HTMLCanvasElement, changed: () => void): J
     draw(t) {
       drawnAt = performance.now()
       const view = viewAt(t)
-      const distance = view.distance * narrow
-      const eye = view.look.clone().addScaledVector(view.from, distance)
+      const frame = frameAt(frames, t)
+      const distance = view.distance * frame.further
+      // This moves the picture without scaling it.
+      camera.setViewOffset(cssWidth, height, -frame.x, -frame.y, cssWidth, height)
+      const ratio = renderer.getPixelRatio()
+      setFrame((cssWidth / 2 + frame.x) * ratio, (height / 2 - frame.y) * ratio, height * ratio, ratio)
+      const eye = view.look.clone().add(frame.shift).addScaledVector(view.from, distance)
       turn.lookAt(view.from, origin, view.up)
       camera.quaternion.setFromRotationMatrix(turn)
       rig.quaternion.copy(camera.quaternion)

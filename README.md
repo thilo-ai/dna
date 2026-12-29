@@ -13,6 +13,10 @@ npm run check    # measure the built scenes and test the ruler against a real ca
 
 `src/path.ts` has the camera path: ten stops, and one smooth curve through them. Every scene in `src/scenes/` has its own unit (metres, millimetres, micrometres, nanometres, ångströms), and all of them are built around the same point, the A–T pair where the journey ends. `src/journey.ts` draws all scenes that are large enough to see with the same camera. The small ones are already in their place inside the large ones, so no scene is swapped for another and there is no cut. Walls that the camera has to pass fade as it comes close.
 
+At the last four stops, from the chromatin to the A–T pair, the camera waits while the text is there and only sways a little. `src/frame.ts` finds the distance at which the whole subject fits into the part of the screen that the text and the ruler leave free. The texts fade while they come and go, and the camera travels in between.
+
+The DNA of the chain is one unbroken plain tube. On the way to the nucleosome the detailed DNA comes up under it, and then the tube dissolves everywhere at once, by the distance of the camera. The same happens again where the strands and bases turn into single atoms.
+
 The ruler (`src/ruler.ts`) is calculated from the same camera in every frame. It is right for things at the depth of the middle of the picture. `npm run check` puts points at the marks of the ruler and compares them with where the camera shows them, along the whole path.
 
 ## Look
@@ -27,7 +31,16 @@ To keep scrolling smooth, scenes are built in slices of a few milliseconds and s
 
 All sizes are in `src/sizes.ts`, in metres. The sources are in `src/sources.ts` and on the site under "Sizes and sources" (`/#sources`), together with what is simplified.
 
-No models or structure files are used: every shape is built in code. The positions of the atoms are typed in from a published table.
+Everything down to the nucleus is built in code from these sizes. The nucleosome, the double helix and the A–T pair are built from measured atom positions.
+
+## Measured structures
+
+Two files from the [Protein Data Bank](https://www.rcsb.org) are in `data/`, unchanged:
+
+- `1AOI.pdb`, the nucleosome: K. Luger, A. W. Mäder, R. K. Richmond, D. F. Sargent, T. J. Richmond, *Crystal structure of the nucleosome core particle at 2.8 Å resolution*, Nature 389, 251 (1997). [Entry](https://doi.org/10.2210/pdb1AOI/pdb), [paper](https://doi.org/10.1038/38444).
+- `1BNA.pdb`, the double helix: H. R. Drew, R. M. Wing, T. Takano, C. Broka, S. Tanaka, K. Itakura, R. E. Dickerson, *Structure of a B-DNA dodecamer: conformation and dynamics*, PNAS 78, 2179 (1981). [Entry](https://doi.org/10.2210/pdb1BNA/pdb), [paper](https://doi.org/10.1073/pnas.78.4.2179).
+
+A small plugin in `vite.config.ts` puts only the atoms of the DNA and the histones into the site. `src/structures.ts` reads them, and `src/dna.ts` builds the chain: nucleosomes from 1AOI, joined by 1BNA. 1BNA has only 12 base pairs, so it is repeated four times between two nucleosomes. The pieces stay exactly as measured. How they are joined is made up: where two of them meet, four base pairs are laid over each other and the helix goes on from there, with a bend of up to 11 degrees that keeps the chain open enough to look into. The journey ends at A5 and T20 of 1BNA, with every atom that is in the file.
 
 ## Deploy
 
