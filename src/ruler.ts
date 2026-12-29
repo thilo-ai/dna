@@ -29,6 +29,11 @@ export function format(length: number): string {
   return `${Number((length / unit.size).toPrecision(2))} ${unit.name}`
 }
 
+/** For the DNA of the model: two digits, and whole centimetres from one metre on, as people say it. */
+export function formatLong(length: number): string {
+  return length >= 1 ? `${Math.round(length * 100)} cm` : format(length)
+}
+
 export interface Tick {
   px: number
   /** Only the big ticks have one. */

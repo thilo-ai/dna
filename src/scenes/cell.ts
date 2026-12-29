@@ -5,7 +5,7 @@ import {
 import { Corner, inner, matte, vec } from '../look.ts'
 import { NUCLEUS_CENTRE } from '../path.ts'
 import { CELL, NUCLEUS, NUCLEUS_OFFSET, UM } from '../sizes.ts'
-import { ballAt, many, noise, random, type Making } from './kit.ts'
+import { ballAt, many, noise, PHONE, random, type Making } from './kit.ts'
 
 export const CELL_CENTRE = NUCLEUS_CENTRE.clone().addScaledVector(new Vector3(0.75, -0.55, -0.35).normalize(), NUCLEUS_OFFSET)
 /** Where the openings of the cell and the nucleus face: to the camera, a little from above. */
@@ -48,7 +48,7 @@ function organelles(corner: Corner, nucleusAt: Vector3, nucleusR: number, R: num
       const place = new Matrix4().makeBasis(x, up.clone().cross(x), up).setPosition(on(a, b, isOpen ? 0.02 : 0.02 + 0.08 * rand()))
       ;(isOpen ? open : whole)[kind].push(place)
     }
-    for (let tries = 0, made = 0; tries < 9000 && made < 620; tries++) {
+    for (let tries = 0, made = 0; tries < 9000 && made < (PHONE ? 300 : 620); tries++) {
       const [a, b] = [rand() * 2 * R, rand() * 2 * R]
       const size = 0.032 + 0.06 * rand() ** 2.5
       if (!free(a, b, size + 0.04) || crowded(a, b, thick + size + 0.03)) continue
@@ -69,7 +69,7 @@ function organelles(corner: Corner, nucleusAt: Vector3, nucleusR: number, R: num
   const skin = matte('#5c958f', { edge: 0.45, grain: [5, 0.2] })
   materials.push(skin)
   kinds.forEach(({ half, bend }, kind) => {
-    const body = new CapsuleGeometry(thick, 2 * half, 12, 28, 14).rotateZ(Math.PI / 2)
+    const body = new CapsuleGeometry(thick, 2 * half, PHONE ? 6 : 12, PHONE ? 16 : 28, PHONE ? 8 : 14).rotateZ(Math.PI / 2)
     const p = body.getAttribute('position')
     for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + bend * p.getX(i) ** 2)
     body.computeVertexNormals()
@@ -98,7 +98,7 @@ export function* cell(): Making {
   const front = matte('#b9544e', { cut: corner.outside, edge: 0.6, grain: [1.7, 0.2] })
   const inside = inner('#4a1d20', { side: BackSide, cut: corner.outside })
   const film = matte('#ffb3a6', { glass: 0.05, edge: 0.4, cut: corner.removed })
-  const ball = new SphereGeometry(R, 128, 96)
+  const ball = new SphereGeometry(R, PHONE ? 80 : 128, PHONE ? 60 : 96)
   const group = new Group()
   const ghost = new Mesh(ball, film)
   ghost.renderOrder = 8

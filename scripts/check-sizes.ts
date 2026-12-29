@@ -1,10 +1,12 @@
 // Checks the built scenes against the sizes in src/sizes.ts, and the ruler against a real camera.
-import { Box3, InstancedMesh, Matrix4, Mesh, PerspectiveCamera, SphereGeometry, Vector3 } from 'three'
+import { Box3, InstancedMesh, Matrix4, Mesh, PerspectiveCamera, Quaternion, SphereGeometry, Vector3 } from 'three'
 import {
-  BP_PER_TURN, CHAIN_STEP, CORE_BP, CORE_MIDDLE, FOCUS, LINKER_BP, LINKER_MIDDLE, PAIR, place, REPEAT, REPEAT_BP, RISE_NM, strand, TARGET, TARGET_AXIS,
+  BP_PER_TURN, CHAIN_STEP, CORE_BP, CORE_MIDDLE, FOCUS, LINKER_BP, LINKER_MIDDLE, middleAt, PAIR, place, REPEAT, REPEAT_BP, RISE_NM, strand, TARGET, TARGET_AXIS,
 } from '../src/dna.ts'
 import { CORE_PAIRS, HELIX_PAIRS, letter, middleOf } from '../src/structures.ts'
 import { frameAt, framesFor, type Room } from '../src/frame.ts'
+import { BEADS, lengthsAt, outlineAt, pieceAt, placeAt, threadAt } from '../src/pack.ts'
+import { modelDistances, tiltFor } from '../src/posture.ts'
 import { distanceAt, KEYS, RESTS_FROM, SUBJECTS, viewAt } from '../src/path.ts'
 import { FOV, metresPerPixel, ticks } from '../src/ruler.ts'
 import { body } from '../src/scenes/body.ts'
@@ -119,7 +121,7 @@ for (const [w, h, room] of [
   [390, 844, { left: 16, top: 115, right: 374, bottom: 480 }],
   [360, 640, { left: 14, top: 112, right: 346, bottom: 260 }],
 ] as [number, number, Room][]) {
-  const frames = framesFor(w, h, Array.from({ length: KEYS.length - RESTS_FROM }, () => room))
+  const frames = framesFor(w, h, KEYS.map(() => room))
   let outside = 0
   for (let stop = RESTS_FROM; stop < KEYS.length; stop++)
     for (let t = stop - 0.28; t <= Math.min(stop + 0.3, KEYS.length - 1); t += 0.02) {
@@ -137,6 +139,56 @@ for (const [w, h, room] of [
       }
     }
   check(`subjects outside the free part of a ${w} × ${h} screen, in pixels`, outside, 0, 3)
+}
+// The model after the journey: the thread is bent, not stretched, and never runs through itself.
+let stretched = 0
+let closest = Infinity
+for (let pack = 0; pack <= BEADS + 1e-9; pack += 0.01) {
+  const { pairs, wound } = pieceAt(pack, 60)
+  const thread = threadAt(wound)
+  for (let i = 0; i < REPEAT_BP; i++) stretched = Math.max(stretched, Math.abs(thread.at[i].distanceTo(thread.at[i + 1]) / RISE_NM - 1))
+  const line = Array.from({ length: Math.floor(pairs / 3) }, (_, n) => {
+    const at = new Vector3()
+    placeAt(thread, n * 3 - pairs / 2, at, new Quaternion())
+    return at
+  })
+  line.forEach((p, i) => {
+    for (let j = i + 14; j < line.length; j++) closest = Math.min(closest, p.distanceTo(line[j]))
+  })
+}
+check('model: largest change of a step along the thread', stretched, 0, 0.12)
+check('model: closest two parts of the thread while it is packed, in nm', closest, 2.4, 0.4)
+const beads = threadAt(1)
+const [first, last] = [new Vector3(), new Vector3()]
+placeAt(beads, -60, first, new Quaternion())
+placeAt(beads, 60, last, new Quaternion())
+check('model: wound as in 1AOI, distance across the coil in nm', first.distanceTo(last), middleAt(CORE_BP / 2 - 60).distanceTo(middleAt(CORE_BP / 2 + 60)), 0.01)
+check('model: length at the end of the slider in m', lengthsAt(1).straight, size.DNA_LENGTH, 1e-9)
+check('model: size at the end of the slider in m', lengthsAt(1).packed, size.NUCLEUS, 1e-15)
+for (const pack of [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.75, 1]) {
+  const { straight, packed } = lengthsAt(pack)
+  console.log(`     slider ${pack}: ${(straight * 1e9).toPrecision(3)} nm of thread, size ${(packed * 1e9).toPrecision(3)} nm, ${(straight / packed).toPrecision(3)} times shorter`)
+}
+for (const [w, h, room] of [
+  [1440, 810, { left: 425, top: 28, right: 1412, bottom: 690 }],
+  [390, 844, { left: 16, top: 115, right: 374, bottom: 480 }],
+] as [number, number, Room][]) {
+  const tilt = tiltFor(w, h)
+  const distance = modelDistances(h, room, tilt)
+  let [outside, back] = [0, 0]
+  for (let pack = 0; pack <= 1; pack += 0.01) {
+    if (pack) back = Math.max(back, distance(pack - 0.01) / distance(pack))
+    if (pack > BEADS) continue
+    const { low, high, radius } = outlineAt(pack)
+    for (const y of [low, high])
+      for (const x of [-radius, radius]) {
+        const [across, up] = [x * Math.cos(tilt) + y * Math.sin(tilt), y * Math.cos(tilt) - x * Math.sin(tilt)]
+        const perPixel = metresPerPixel(distance(pack), h) / 1e-9
+        outside = Math.max(outside, Math.abs(across) / perPixel - (room.right - room.left) / 2, Math.abs(up) / perPixel - (room.bottom - room.top) / 2)
+      }
+  }
+  check(`model outside the free part of a ${w} × ${h} screen, in pixels`, outside, 0, 0.5)
+  check('model: the camera only goes back (at most 1)', Math.min(back, 1), back, 1e-9)
 }
 for (const mpp of [1e-3, 4e-6, 3e-9, 2e-12]) {
   const labels = ticks(mpp, 300).filter((t) => t.label && t.label !== '0')

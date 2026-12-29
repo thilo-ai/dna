@@ -2,6 +2,7 @@
 import { Vector3 } from 'three'
 import { distanceAt, KEYS, RESTS_FROM, SUBJECTS, SWAY, viewAt, wayAt } from './path.ts'
 import { FOV } from './ruler.ts'
+import { CELL, MAN, NUCLEUS } from './sizes.ts'
 
 /** A part of the screen in CSS pixels. */
 export interface Room {
@@ -65,12 +66,23 @@ function fit(stop: number, height: number, width: number, room: Room): Frame {
   return { further, shift, x: (room.left + room.right - width) / 2, y: (room.top + room.bottom - height) / 2 }
 }
 
-/** One frame per stop. `rooms` are the free parts of the screen at the stops where the camera waits. */
+/** Things that are seen whole before the camera waits: their size in metres, with some space around them. */
+const WHOLE: Record<number, number> = { 0: MAN.stature * 1.06, 4: CELL * 1.25, 5: NUCLEUS * 1.14 }
+
+/** One frame per stop. `rooms` are the parts of the screen that the texts leave free. */
 export function framesFor(width: number, height: number, rooms: Room[]): Frame[] {
   const aspect = width / height
-  // On tall screens the camera stays further back, so the width still fits, and there is room for the text at the bottom.
-  const usual = { further: Math.max(1, 1.15 / aspect), shift: new Vector3(), x: 0, y: aspect < 0.9 ? -height * 0.13 : 0 }
-  return KEYS.map((_, i) => (i < RESTS_FROM ? usual : fit(i, height, width, rooms[i - RESTS_FROM])))
+  return KEYS.map(({ distance }, i) => {
+    const room = rooms[i]
+    if (i >= RESTS_FROM) return fit(i, height, width, room)
+    const usual = { further: Math.max(1, 1.15 / aspect), shift: new Vector3(), x: 0, y: 0 }
+    if (aspect >= 0.9) return usual
+    // On tall screens the picture is in the middle between the ruler and the text, and far enough away to fit there.
+    const across = 2 * distance * Math.tan((FOV * Math.PI) / 360) * ((room.bottom - room.top) / height)
+    const whole = (WHOLE[i] ?? 0) / across
+    // The man is narrow, so only his height counts.
+    return { ...usual, further: i === 0 ? whole : Math.max(usual.further, whole), y: (room.top + room.bottom - height) / 2 }
+  })
 }
 
 export function frameAt(frames: Frame[], t: number): Frame {

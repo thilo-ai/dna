@@ -3,7 +3,7 @@ import { BackSide, Color, Group, Matrix4, Mesh, RingGeometry, SphereGeometry, Ve
 import { glow, inner, matte, vec } from '../look.ts'
 import { NUCLEUS_CENTRE } from '../path.ts'
 import { FIBRE, NUCLEUS, UM } from '../sizes.ts'
-import { measure, noise, random, surface, Threads, type Making } from './kit.ts'
+import { measure, noise, PHONE, random, surface, Threads, type Making } from './kit.ts'
 
 /** Thickness of the wall in the picture. The real one is about four times thinner. */
 const WALL = 0.16
@@ -25,7 +25,7 @@ export function* nucleus(): Making {
   const film = matte('#c9c4ff', { glass: 0.04, edge: 0.45, cut: `-(${kept})` })
   const ringGeometry = new RingGeometry(Math.sqrt((R - WALL) ** 2 - away ** 2), Math.sqrt(R ** 2 - away ** 2), 160)
   ringGeometry.applyMatrix4(new Matrix4().lookAt(OPEN, new Vector3(), new Vector3(0, 1, 0)).setPosition(OPEN.clone().multiplyScalar(away)))
-  const ball = new SphereGeometry(R, 128, 96)
+  const ball = new SphereGeometry(R, PHONE ? 80 : 128, PHONE ? 60 : 96)
   const ghost = new Mesh(ball, film)
   ghost.renderOrder = 7
   const wall = new Group()
@@ -58,7 +58,7 @@ export function* nucleus(): Making {
     },
     [-reach, -reach, -reach],
     [reach, reach, reach],
-    (2 * reach) / 92,
+    (2 * reach) / (PHONE ? 68 : 92),
   )
   const patches = yield* surface(grid)
   yield
@@ -94,7 +94,7 @@ export function* nucleus(): Making {
       radii = []
       colors = []
     }
-    for (let i = 0; i < 1500; i++) {
+    for (let i = 0; i < (PHONE ? 900 : 1500); i++) {
       const out = at.clone().sub(centre)
       const density = densityAt(out.x, out.y, out.z)
       const edge = Math.min(1, Math.max(0, 1 + density / 0.09))

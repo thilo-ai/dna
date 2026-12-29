@@ -99,9 +99,9 @@ export function* marrow(): Making {
       const r = 10 + reach * Math.sqrt(rand())
       return new Vector3(r * Math.cos(a), r * Math.sin(a), z + (rand() - 0.5) * 11)
     }
-    for (let i = 0; i < 3; i++) if (z > 50) place(around(110), fatR, fat)
-    for (let i = 0; i < 16; i++) place(around(26 + z * 0.4), cellR, cells)
-    for (let i = 0; i < 18; i++) place(around(26 + z * 0.4), redR, red)
+    for (let i = 0; i < (PHONE ? 2 : 3); i++) if (z > 50) place(around(110), fatR, fat)
+    for (let i = 0; i < (PHONE ? 9 : 16); i++) place(around(26 + z * 0.4), cellR, cells)
+    for (let i = 0; i < (PHONE ? 10 : 18); i++) place(around(26 + z * 0.4), redR, red)
   }
   // Behind and around them the marrow is packed; the opening is a wide funnel.
   function* fill(tries: number, wanted: number, radius: number, found: Vector3[]) {
@@ -117,8 +117,8 @@ export function* marrow(): Making {
     }
   }
   yield* fill(2500, 170, fatR, fat)
-  yield* fill(45000, 4200, cellR, cells)
-  yield* fill(30000, 2600, redR, red)
+  yield* fill(PHONE ? 20000 : 45000, PHONE ? 2400 : 4200, cellR, cells)
+  yield* fill(PHONE ? 12000 : 30000, PHONE ? 1300 : 2600, redR, red)
 
   // The camera always comes from +z, so sorting once is enough for the see-through parts.
   for (const list of [fat, cells, red]) list.sort((a, b) => a.z - b.z)
@@ -129,7 +129,7 @@ export function* marrow(): Making {
     const funnel = p.z > -42 ? (side - 30 - 0.55 * (p.z + 42)) * 0.88 : Math.hypot(Math.max(0, side - 30), p.z + 42)
     return p.z > 0 ? Math.min(funnel, gap - p.length()) : funnel
   }
-  const DEEPEST = 70 // Below this nothing is seen any more.
+  const DEEPEST = PHONE ? 52 : 70 // Below this nothing is seen any more.
 
   const materials: Material[] = []
   const haze = 0.58
@@ -157,7 +157,7 @@ export function* marrow(): Making {
   const colorOf = new Map(cells.map((p) => [p, colors[Math.floor(rand() * colors.length)]]))
   const near = cells.filter((p) => p.length() < 62 || (p.z > 0 && Math.hypot(p.x, p.y) < 34 + p.z * 0.4))
   const isNear = new Set(near)
-  const cutOnes = near.filter(() => rand() < 0.5)
+  const cutOnes = near.filter(() => rand() < (PHONE ? 0.25 : 0.5))
   const isCut = new Set(cutOnes)
   const paint = (list: Vector3[]) => list.map((p) => colorOf.get(p)!)
   const far = cells.filter((p) => !isNear.has(p) && depthOf(p) < DEEPEST)

@@ -1,18 +1,34 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createJourney, type Journey } from './journey.ts'
 import type { Room } from './frame.ts'
+import { PackCard } from './PackCard.tsx'
 import { KEYS, RESTS_FROM } from './path.ts'
+import { createPlay } from './play.ts'
 import { metresPerPixel } from './ruler.ts'
 import { Ruler, type DrawRuler } from './Ruler.tsx'
-import { ALSO_SIMPLIFIED, SOURCES, STOPS } from './sources.ts'
+import { ALSO_SIMPLIFIED, PLAY, SOURCES, STOPS } from './sources.ts'
 
 const LAST = KEYS.length - 1
+/** After the last stop comes the model that the visitor plays with. */
+const MODEL = LAST + 1
+
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
+const onCalm = (changed: () => void) => {
+  calm.addEventListener('change', changed)
+  return () => calm.removeEventListener('change', changed)
+}
+const unit = (x: number) => Math.min(1, Math.max(0, x))
+/** From the last stop to the model: the picture goes dark and comes back, 0 to 1. */
+const change = (t: number) => unit((t - LAST - 0.36) / 0.34)
 
 export function App() {
   const canvas = useRef<HTMLCanvasElement>(null)
   const stops = useRef<HTMLDivElement>(null)
   const drawRuler = useRef<DrawRuler | null>(null)
+  const card = useRef<HTMLDivElement>(null)
+  const grips = useRef<HTMLDivElement>(null)
   const [broken, setBroken] = useState(false)
+  const isCalm = useSyncExternalStore(onCalm, () => calm.matches)
 
   // The page is built after loading, so the browser cannot find the target of a link like /#sources by itself.
   useEffect(() => {
@@ -28,9 +44,12 @@ export function App() {
       setBroken(true)
       return
     }
-    const still = matchMedia('(prefers-reduced-motion: reduce)')
     const sections = [...stops.current!.querySelectorAll('section')]
-    const cards = sections.map((s) => s.querySelector<HTMLElement>('.card')!)
+    const cards = sections.slice(0, MODEL).map((s) => s.querySelector<HTMLElement>('.card')!)
+    const packCard = card.current!
+    const hold = packCard.parentElement!
+    const title = stops.current!.querySelector('h1')!
+    const play = createPlay(el, packCard, [...grips.current!.children] as HTMLElement[], () => wake())
     let places: { top: number; height: number }[] = []
     /** Where the texts stay while they are read: the `top` of their style, in pixels. */
     let rest = 0
@@ -38,16 +57,18 @@ export function App() {
     const wanted = () => {
       const middle = scrollY + innerHeight / 2
       const i = Math.max(0, places.findLastIndex((p) => p.top <= middle))
-      return Math.min(LAST, Math.max(0, i + (middle - places[i].top) / places[i].height - 0.5))
+      const t = Math.min(MODEL, Math.max(0, i + (middle - places[i].top) / places[i].height - 0.5))
+      return calm.matches ? Math.round(t) : t
     }
+    const isTall = () => el.clientWidth / el.clientHeight < 0.9
     /** The part of the screen that a text leaves free: beside it on wide screens, between it and the ruler on tall ones. */
-    const roomFor = (card: HTMLElement): Room => {
+    const roomFor = (card: HTMLElement, below = 0): Room => {
       const [width, height] = [el.clientWidth, el.clientHeight]
       const ruler = document.querySelector('.ruler')?.getBoundingClientRect()
       const stage = el.getBoundingClientRect().top
       const gap = Math.min(28, width * 0.04)
-      if (width / height < 0.9) {
-        const top = (ruler ? ruler.bottom - stage : 0) + gap
+      if (isTall()) {
+        const top = Math.max(ruler ? ruler.bottom - stage : 0, below) + gap
         return { left: gap, right: width - gap, top, bottom: Math.max(top + 120, rest - card.offsetHeight - gap) }
       }
       return { left: card.getBoundingClientRect().right + gap, right: width - gap, top: gap, bottom: (ruler ? ruler.top - stage : height) - gap / 2 }
@@ -55,24 +76,48 @@ export function App() {
     const measure = () => {
       places = sections.map((s) => ({ top: s.offsetTop, height: s.offsetHeight }))
       rest = parseFloat(getComputedStyle(cards[LAST]).top)
-      journey.resize(el.clientWidth, el.clientHeight, cards.slice(RESTS_FROM).map(roomFor))
+      // On tall screens the title of the page is above the man.
+      const rooms = cards.map((card, i) => roomFor(card, i === 0 ? title.offsetTop + title.offsetHeight : 0))
+      journey.resize(el.clientWidth, el.clientHeight, rooms, roomFor(packCard))
     }
-    // The texts of these stops fade while they come and go, so they do not slide across the picture.
+    // Where the camera waits, the texts fade while they come and go, so they do not slide across the picture.
     const fadeCards = () => {
-      // On tall screens they pass over the picture, so there they are gone sooner.
-      const fade = innerHeight * (innerWidth / innerHeight < 0.9 ? 0.09 : 0.2)
-      const before = cards.slice(RESTS_FROM).map((card, i) => sections[RESTS_FROM + i].getBoundingClientRect().top + card.offsetTop - rest)
-      before.forEach((moved, i) => (cards[RESTS_FROM + i].style.opacity = String(Math.max(0, 1 - Math.max(0, Math.abs(moved) - 2) / fade))))
+      // On tall screens every text would pass over the picture, so there all of them fade, and sooner.
+      const tall = isTall()
+      const fade = innerHeight * (tall ? 0.09 : 0.2)
+      const seen = (moved: number) => unit(1 - Math.max(0, Math.abs(moved) - 2) / fade)
+      const before = cards.map((card, i) => (tall || i >= RESTS_FROM ? seen(sections[i].getBoundingClientRect().top + card.offsetTop - rest) : 1))
+      // The card of the model leaves together with the model, so it only fades when it comes.
+      const last = seen(Math.max(0, hold.getBoundingClientRect().top))
+      before.forEach((opacity, i) => {
+        cards[i].style.opacity = String(opacity)
+        cards[i].style.visibility = opacity ? '' : 'hidden'
+      })
+      packCard.style.opacity = String(last)
     }
     measure()
     let t = wanted()
+    /** How bright the picture is. It goes dark for a moment between two pictures that no flight connects. */
+    let bright = 1
     let frame = 0
     let before = 0
     // Times between pictures while the camera moves, to notice a device that cannot keep up.
     let slow = 0
     let count = 0
     const draw = () => {
-      const distance = journey.draw(t)
+      const playing = change(t) >= 0.5
+      play.setActive(change(t) > 0.8)
+      let distance: number
+      if (playing) {
+        const drawn = journey.drawModel(play.posture)
+        distance = drawn.distance
+        play.placeHandles(change(t) > 0.8 ? drawn.handles : undefined)
+      } else {
+        distance = journey.draw(t)
+        play.placeHandles()
+      }
+      const dark = calm.matches ? bright : Math.abs(2 * change(t) - 1)
+      el.style.opacity = dark === 1 ? '' : dark.toFixed(3)
       drawRuler.current?.(metresPerPixel(distance, el.clientHeight))
       el.dataset.t = t.toFixed(3)
       el.dataset.metresPerPixel = String(metresPerPixel(distance, el.clientHeight))
@@ -90,10 +135,20 @@ export function App() {
         }
       }
       const goal = wanted()
-      t += still.matches ? goal - t : (goal - t) * (1 - Math.exp(-seconds * 5))
-      if (Math.abs(goal - t) < 0.0004) t = goal
+      if (calm.matches) {
+        // No flight: the picture fades out, and the next one fades in.
+        if (t !== goal) {
+          bright = Math.max(0, bright - seconds / 0.22)
+          if (bright === 0) t = goal
+        } else bright = Math.min(1, bright + seconds / 0.35)
+      } else {
+        bright = 1
+        t += (goal - t) * (1 - Math.exp(-seconds * 5))
+        if (Math.abs(goal - t) < 0.0004) t = goal
+      }
+      const moving = play.step(seconds, calm.matches)
       draw()
-      frame = t === goal ? 0 : requestAnimationFrame(tick)
+      frame = t === goal && bright === 1 && !moving ? 0 : requestAnimationFrame(tick)
     }
     const wake = () => {
       fadeCards()
@@ -108,6 +163,12 @@ export function App() {
     })
     observer.observe(el)
     addEventListener('scroll', wake, { passive: true })
+    // The heights of the page are different without the flight.
+    const settle = () => {
+      measure()
+      wake()
+    }
+    calm.addEventListener('change', settle)
     void document.fonts.ready.then(() => {
       measure()
       draw()
@@ -116,6 +177,8 @@ export function App() {
       cancelAnimationFrame(frame)
       observer.disconnect()
       removeEventListener('scroll', wake)
+      calm.removeEventListener('change', settle)
+      play.dispose()
       journey.dispose()
     }
   }, [])
@@ -126,7 +189,11 @@ export function App() {
         <div ref={stops} className="journey">
           <div className="track">
             <div className="stage">
-              <canvas ref={canvas} className="view" aria-hidden="true" />
+              <canvas ref={canvas} className="view" role="img" aria-label="The picture for the text on the page. At the end it is a model of the DNA, and the arrow keys turn it." />
+              <div ref={grips}>
+                <button type="button" className="grip" hidden tabIndex={-1} aria-hidden="true" />
+                <button type="button" className="grip" hidden role="slider" aria-label="Pull the two strands apart" aria-valuemin={0} aria-valuemax={100} aria-valuenow={0} />
+              </div>
               {broken ? (
                 <p className="broken">The 3D view needs WebGL, which this browser does not offer. The texts and the sources still work.</p>
               ) : (
@@ -140,13 +207,14 @@ export function App() {
               <div className="card">
                 <h2>{stop.title}</h2>
                 <p className="size">{stop.size}</p>
-                <p>{stop.text}</p>
+                <p>{(isCalm && stop.calm) || stop.text}</p>
                 <p className="simplified">
                   <strong>Simplified:</strong> {stop.simplified}
                 </p>
               </div>
             </section>
           ))}
+          <PackCard card={card} />
         </div>
         <section id="sources">
           <h2>Sizes and sources</h2>
@@ -172,6 +240,9 @@ export function App() {
                 <strong>{s.title}:</strong> {s.simplified}
               </li>
             ))}
+            <li>
+              <strong>The model at the end:</strong> {PLAY.simplified}
+            </li>
           </ul>
         </section>
       </main>

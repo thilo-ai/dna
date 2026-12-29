@@ -6,7 +6,7 @@ import { CORE_PAIRS, HELIX_PAIRS, HISTONE_CHAINS, lay, middleOf, moved, screwOf,
 
 const sugars = (pairs: Pair[]) => pairs.flatMap((p) => p.map((r) => r.atoms.get("C1'")!))
 /** One step along the double helix: 1BNA laid over itself, one base pair further. */
-const STEP = screwOf(lay(sugars(HELIX_PAIRS.slice(0, 11)), sugars(HELIX_PAIRS.slice(1))))
+export const STEP = screwOf(lay(sugars(HELIX_PAIRS.slice(0, 11)), sugars(HELIX_PAIRS.slice(1))))
 export const RISE_NM = STEP.shift
 export const BP_PER_TURN = (2 * Math.PI) / STEP.angle
 
@@ -27,7 +27,7 @@ const BENDS = [[-9.2, -5.5], [-5.8, 5.2], [-1.2, -2.6], [-8.7, 1], [-2.2, 11.2]]
 const OVERLAP = 4
 
 /** Twelve steps along the helix. */
-const next = new Matrix4()
+export const next = new Matrix4()
   .makeTranslation(STEP.axis.clone().multiplyScalar(STEP.shift * 12))
   .multiply(turnAround(STEP.at, STEP.axis, STEP.angle * 12))
 const placeOnAxis = (p: Vector3) => p.clone().sub(STEP.at).dot(STEP.axis)
@@ -78,6 +78,7 @@ const average = (points: Vector3[]) => points.reduce((s, p) => s.add(p), new Vec
 export const CORE_MIDDLE = average(HISTONES.flat())
 export const LINKER_MIDDLE = average(REPEAT.slice(CORE_BP).map(middleOf))
 
+/** From repeat 0 to repeat k of the straight chain. */
 const along = (k: number) => new Matrix4().makeRotationX(k * chain.angle).setPosition(k * chain.shift, 0, 0)
 
 /** Base pair i of the endless straight chain, counted from the start of nucleosome 0. */
