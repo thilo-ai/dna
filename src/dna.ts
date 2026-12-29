@@ -1,267 +1,215 @@
-// The path of the DNA in nanometres: wrapped around nucleosomes, joined by linkers.
-// No structure file is used. The wrap follows the measured radius, pitch and number of turns.
-import { Vector3 } from 'three'
-import { BP_PER_TURN, CORE_BP, LINKER_BP, NM, RISE, WRAP_PITCH, WRAP_RADIUS, WRAP_TURNS } from './sizes.ts'
+// The chain of DNA in nanometres: measured nucleosomes (1AOI), joined by copies of the measured double helix (1BNA).
+import { Matrix4, Vector3 } from 'three'
+import { CORE_PAIRS, HELIX_PAIRS, HISTONE_CHAINS, lay, middleOf, moved, screwOf, turnAround, type Element, type Pair } from './structures.ts'
 
-const R = WRAP_RADIUS / NM
-const PITCH = WRAP_PITCH / NM
-export const RISE_NM = RISE / NM
-const TURN_LENGTH = Math.hypot(2 * Math.PI * R, PITCH)
-const HALF_ANGLE = Math.PI * WRAP_TURNS
-const CORE_LENGTH = CORE_BP * RISE_NM
-export const LINKER_LENGTH = LINKER_BP * RISE_NM
+// ---- One nucleosome and the DNA to the next one, in the coordinates of 1AOI.
 
-/** How far the nucleosome centres sit from the middle line of the chain. */
-const SIDE = 10
+const sugars = (pairs: Pair[]) => pairs.flatMap((p) => p.map((r) => r.atoms.get("C1'")!))
+/** One step along the double helix: 1BNA laid over itself, one base pair further. */
+const STEP = screwOf(lay(sugars(HELIX_PAIRS.slice(0, 11)), sugars(HELIX_PAIRS.slice(1))))
+export const RISE_NM = STEP.shift
+export const BP_PER_TURN = (2 * Math.PI) / STEP.angle
 
-export interface Nucleosome {
-  centre: Vector3
-  /** From the centre towards the middle of the wrapped DNA. */
-  dyad: Vector3
-  /** Axis of the disc. */
-  axis: Vector3
-  third: Vector3
+/** 1BNA has 12 base pairs. That is too short to reach the next nucleosome, so it is repeated. */
+export const COPIES = 4
+export const CORE_BP = CORE_PAIRS.length
+export const LINKER_BP = COPIES * HELIX_PAIRS.length
+/** Base pairs from one nucleosome to the next. */
+export const REPEAT_BP = CORE_BP + LINKER_BP
+
+/**
+ * How the DNA bends where two pieces meet, in degrees around two directions across the helix. Without it the chain would be
+ * folded so tightly that nothing could be seen. These are the smallest bends that open it to one nucleosome every 7.8 nm.
+ */
+const BENDS = [[-9.2, -5.5], [-5.8, 5.2], [-1.2, -2.6], [-8.7, 1], [-2.2, 11.2]]
+
+/** How many base pairs of the two structures are laid over each other where they meet. */
+const OVERLAP = 4
+
+/** Twelve steps along the helix. */
+const next = new Matrix4()
+  .makeTranslation(STEP.axis.clone().multiplyScalar(STEP.shift * 12))
+  .multiply(turnAround(STEP.at, STEP.axis, STEP.angle * 12))
+const placeOnAxis = (p: Vector3) => p.clone().sub(STEP.at).dot(STEP.axis)
+const lastPlace = placeOnAxis(middleOf(HELIX_PAIRS[11]))
+const joint = STEP.at.clone().addScaledVector(STEP.axis, lastPlace + (lastPlace - placeOnAxis(middleOf(HELIX_PAIRS[0]))) / 22)
+const across = new Vector3(1, 0, 0).projectOnPlane(STEP.axis).normalize()
+const across2 = STEP.axis.clone().cross(across)
+
+const copies: Matrix4[] = []
+/** From one nucleosome to the next, still in the coordinates of 1AOI. */
+const repeat = (() => {
+  // Lay the end of 1BNA over the end of the wound DNA, and go on from there, twelve base pairs at a time.
+  const at = lay(sugars(HELIX_PAIRS.slice(-OVERLAP)), sugars(CORE_PAIRS.slice(-OVERLAP)))
+  BENDS.forEach(([a, b], i) => {
+    const bend = across.clone().multiplyScalar(a).addScaledVector(across2, b)
+    const angle = (bend.length() * Math.PI) / 180
+    at.multiply(turnAround(joint, bend.normalize(), angle)).multiply(next)
+    if (i < COPIES) copies.push(at.clone())
+  })
+  return at.multiply(lay(sugars(HELIX_PAIRS.slice(0, OVERLAP)), sugars(CORE_PAIRS.slice(0, OVERLAP))).invert())
+})()
+
+// ---- The same, turned so that the straight chain runs along x.
+
+const chain = screwOf(repeat)
+export const CHAIN_STEP = chain.shift
+const linkerMiddle = copies.flatMap((m) => HELIX_PAIRS.map((p) => middleOf(p).applyMatrix4(m))).reduce((s, p) => s.add(p), new Vector3()).divideScalar(LINKER_BP)
+const upright = (() => {
+  const x = chain.axis
+  const out = linkerMiddle.clone().sub(chain.at)
+  out.addScaledVector(x, -out.dot(x)).normalize()
+  const turn = new Matrix4().makeBasis(x, out, x.clone().cross(out)).transpose()
+  const start = linkerMiddle.clone().sub(chain.at).dot(x)
+  return new Matrix4()
+    .copy(turn)
+    .multiply(new Matrix4().makeTranslation(chain.at.clone().addScaledVector(x, start).negate()))
+})()
+
+/** One repeat of the chain: the 146 base pairs of a nucleosome, then those of the linker behind it. */
+export const REPEAT: Pair[] = [
+  ...CORE_PAIRS.map((p) => moved(p, upright)),
+  ...copies.flatMap((m) => HELIX_PAIRS.map((p) => moved(p, upright.clone().multiply(m)))),
+]
+export const HISTONES = HISTONE_CHAINS.map((chain) => chain.map((p) => p.clone().applyMatrix4(upright)))
+
+const average = (points: Vector3[]) => points.reduce((s, p) => s.add(p), new Vector3()).divideScalar(points.length)
+/** The middles of the two rigid pieces of a repeat. */
+export const CORE_MIDDLE = average(HISTONES.flat())
+export const LINKER_MIDDLE = average(REPEAT.slice(CORE_BP).map(middleOf))
+
+const along = (k: number) => new Matrix4().makeRotationX(k * chain.angle).setPosition(k * chain.shift, 0, 0)
+
+/** Base pair i of the endless straight chain, counted from the start of nucleosome 0. */
+function pairAt(i: number): Pair {
+  const k = Math.floor(i / REPEAT_BP)
+  const pair = REPEAT[i - k * REPEAT_BP]
+  return k === 0 ? pair : moved(pair, along(k))
 }
 
-/** A gently bending line; s is the distance along x from the target nucleosome. */
-export function chainLine(s: number, out = new Vector3()): Vector3 {
-  return out.set(s, 46 * Math.sin(s / 330) * Math.sin(s / 210), -40 * (1 - Math.cos(s / 260)))
-}
-
-function onWrap(n: Nucleosome, angle: number, out = new Vector3()): Vector3 {
-  // Minus: the superhelix is left-handed.
-  return out
-    .copy(n.centre)
-    .addScaledVector(n.dyad, R * Math.cos(angle))
-    .addScaledVector(n.third, R * Math.sin(angle))
-    .addScaledVector(n.axis, (-PITCH * angle) / (2 * Math.PI))
-}
-
-function wrapTangent(n: Nucleosome, angle: number): Vector3 {
-  return new Vector3()
-    .addScaledVector(n.dyad, -R * Math.sin(angle))
-    .addScaledVector(n.third, R * Math.cos(angle))
-    .addScaledVector(n.axis, -PITCH / (2 * Math.PI))
-    .normalize()
-}
-
-/** Point at distance u (-CORE_LENGTH/2 to +CORE_LENGTH/2) from the dyad, along the DNA. Past the wrap it runs straight on. */
-export function onCore(n: Nucleosome, u: number): Vector3 {
-  const wrapped = HALF_ANGLE * (TURN_LENGTH / (2 * Math.PI))
-  if (Math.abs(u) <= wrapped) return onWrap(n, (u * 2 * Math.PI) / TURN_LENGTH)
-  const end = Math.sign(u) * HALF_ANGLE
-  return onWrap(n, end).addScaledVector(wrapTangent(n, end), u - Math.sign(u) * wrapped)
-}
-
-function place(index: number, step: number, line: typeof chainLine, turn: number): Nucleosome {
-  const s = index * step
-  const along = line(s + 1).sub(line(s - 1)).normalize()
-  // Neighbours sit on opposite sides, and the zigzag slowly turns.
-  const angle = index * Math.PI + turn * index
-  const side = new Vector3(0, 0, 1).addScaledVector(along, -along.z).normalize().applyAxisAngle(along, angle)
-  const dyad = side.clone().negate()
-  const third = along.clone().negate()
-  const axis = dyad.clone().cross(third).normalize()
-  return { centre: line(s).addScaledVector(side, SIDE), dyad, axis, third }
-}
-
-function linkerPoints(a: Nucleosome, b: Nucleosome): Vector3[] {
-  const p = onCore(a, CORE_LENGTH / 2)
-  const q = onCore(b, -CORE_LENGTH / 2)
-  const dp = wrapTangent(a, HALF_ANGLE)
-  const dq = wrapTangent(b, -HALF_ANGLE)
-  const reach = p.distanceTo(q) * 2
-  const points: Vector3[] = []
-  for (let i = 0; i <= 24; i++) {
-    const t = i / 24
-    const t2 = t * t
-    const t3 = t2 * t
-    points.push(
+/** A smooth line through points[from] to points[to]; the points before and after only give the direction. */
+export function smooth(points: Vector3[], from: number, to: number, perPoint: number): Vector3[] {
+  const line: Vector3[] = []
+  const count = Math.round((to - from) * perPoint)
+  for (let n = 0; n <= count; n++) {
+    const at = from + ((to - from) * n) / count
+    const i = Math.min(Math.floor(at), to - 1)
+    const t = at - i
+    const [a, b, c, d] = [points[i - 1], points[i], points[i + 1], points[i + 2]]
+    line.push(
       new Vector3()
-        .addScaledVector(p, 2 * t3 - 3 * t2 + 1)
-        .addScaledVector(dp, (t3 - 2 * t2 + t) * reach)
-        .addScaledVector(q, -2 * t3 + 3 * t2)
-        .addScaledVector(dq, (t3 - t2) * reach),
+        .addScaledVector(a, ((2 - t) * t - 1) * t * 0.5)
+        .addScaledVector(b, ((3 * t - 5) * t * t + 2) * 0.5)
+        .addScaledVector(c, ((4 - 3 * t) * t + 1) * t * 0.5)
+        .addScaledVector(d, (t - 1) * t * t * 0.5),
     )
+  }
+  return line
+}
+
+/** The places of one strand at base pairs `from` to `to`: its phosphorus atoms. */
+export function strandPoints(which: 0 | 1, from: number, to: number): Vector3[] {
+  const points: Vector3[] = []
+  for (let i = from; i <= to; i++) {
+    const { atoms } = pairAt(i)[which]
+    // The first residue of every strand in the files has no phosphate. Its place is between the two oxygens it would join.
+    const before = () => pairAt(which ? i + 1 : i - 1)[which].atoms.get("O3'")!
+    points.push(atoms.get('P') ?? before().clone().lerp(atoms.get("O5'")!, 0.5))
   }
   return points
 }
 
-export function lengthOf(points: Vector3[]): number {
-  let length = 0
-  for (let i = 1; i < points.length; i++) length += points[i].distanceTo(points[i - 1])
-  return length
+export const strand = (which: 0 | 1, from: number, to: number, perPair: number) => smooth(strandPoints(which, from - 1, to + 2), 1, 1 + to - from, perPair)
+
+/** The middle of the double helix at base pair i, averaged over one turn, for the places where it is drawn as one plain tube. */
+export const middleAt = (i: number) => average(Array.from({ length: 11 }, (_, k) => middleOf(pairAt(i + k - 5))))
+
+/** A gently bending line; s is the distance along x from the end of the journey. */
+export function chainLine(s: number, out = new Vector3()): Vector3 {
+  return out.set(s, 46 * Math.sin(s / 330) * Math.sin(s / 210), -40 * (1 - Math.cos(s / 260)))
 }
 
-const TURN = 0.9
-
-/** The spacing along the chain at which an average linker has the measured length. */
-function findStep(): number {
-  let low = 4
-  let high = 30
-  for (let i = 0; i < 30; i++) {
-    const step = (low + high) / 2
-    const straight = (s: number, out = new Vector3()) => out.set(s, 0, 0)
-    const length = lengthOf(linkerPoints(place(0, step, straight, TURN), place(1, step, straight, TURN)))
-    if (length < LINKER_LENGTH) low = step
-    else high = step
-  }
-  return (low + high) / 2
+/**
+ * Where a piece of repeat k goes when the chain follows a bending line. `middle` is the middle of the piece in repeat 0.
+ * Every piece stays exactly as measured; only the joints between them give way, by about one degree.
+ */
+export function place(k: number, middle: Vector3, line = chainLine): Matrix4 {
+  const piece = along(k)
+  const s = middle.clone().applyMatrix4(piece).x
+  const x = line(s + 1).clone().sub(line(s - 1)).normalize()
+  const z = new Vector3(0, 0, 1).addScaledVector(x, -x.z).normalize()
+  return new Matrix4()
+    .makeBasis(x, z.clone().cross(x), z)
+    .setPosition(line(s))
+    .multiply(new Matrix4().makeTranslation(-s, 0, 0))
+    .multiply(piece)
 }
 
-export const CHAIN_STEP = findStep()
+// ---- The end of the journey: A5 and T20 of 1BNA, in the third copy after nucleosome 0.
 
-export function nucleosomes(from: number, to: number, line = chainLine): Nucleosome[] {
-  return Array.from({ length: to - from + 1 }, (_, i) => place(from + i, CHAIN_STEP, line, TURN))
-}
+export const TARGET = CORE_BP + 2 * 12 + 4
+const linker = place(0, LINKER_MIDDLE)
+const target = moved(REPEAT[TARGET], linker)
+/** The middle of that pair. Every scene is built around it. */
+export const FOCUS = average(target.flatMap((r) => [...r.atoms.values()]))
 
-/** Centre line of the DNA through a row of nucleosomes, evenly sampled at every base pair. */
-export function dnaPath(row: Nucleosome[]): Vector3[] {
-  const raw: Vector3[] = []
-  row.forEach((n, i) => {
-    for (let k = 0; k <= 2 * CORE_BP; k++) raw.push(onCore(n, (k / (2 * CORE_BP) - 0.5) * CORE_LENGTH))
-    if (i < row.length - 1) raw.push(...linkerPoints(n, row[i + 1]).slice(1, -1))
-  })
-  const even: Vector3[] = [raw[0].clone()]
-  let need = RISE_NM
-  for (let i = 1; i < raw.length; i++) {
-    const a = raw[i - 1]
-    const b = raw[i]
-    const length = a.distanceTo(b)
-    let at = need
-    while (at <= length) {
-      even.push(a.clone().lerp(b, at / length))
-      at += RISE_NM
-    }
-    need = at - length
-  }
-  return even
-}
+/** Neighbouring atoms closer than this are bonded; the next nearest are more than 0.2 nm apart. */
+const BOND = 0.19
 
-export interface PairFrame {
-  at: Vector3
-  /** Towards the major groove. */
-  x: Vector3
-  /** From one strand to the other. */
-  y: Vector3
-  /** Along the helix. */
-  z: Vector3
-}
-
-/** A frame for every base pair. The twist is right-handed; `anchor` has x facing `facing`. */
-export function pairFrames(path: Vector3[], anchor: number, facing: Vector3): PairFrame[] {
-  const tangent = (i: number) =>
-    path[Math.min(i + 1, path.length - 1)].clone().sub(path[Math.max(i - 1, 0)]).normalize()
-  const normals: Vector3[] = new Array(path.length)
-  const start = tangent(anchor)
-  normals[anchor] = facing.clone().addScaledVector(start, -facing.dot(start)).normalize()
-  for (const dir of [1, -1]) {
-    for (let i = anchor + dir; i >= 0 && i < path.length; i += dir) {
-      const t = tangent(i)
-      const n = normals[i - dir].clone()
-      normals[i] = n.addScaledVector(t, -n.dot(t)).normalize()
-    }
-  }
-  return path.map((at, i) => {
-    const z = tangent(i)
-    const x = normals[i].clone().applyAxisAngle(z, ((i - anchor) * 2 * Math.PI) / BP_PER_TURN)
-    return { at, x, y: z.clone().cross(x), z }
-  })
-}
-
-/** The base pair the journey ends at: on the target nucleosome, halfway round from the dyad. */
-const TARGET_FROM_DYAD = Math.round(TURN_LENGTH / 2 / RISE_NM) * RISE_NM
-
-const target = nucleosomes(0, 0)[0]
-/** Where that pair is, in the coordinates of this file. Every scene is built around it. */
-export const FOCUS = onCore(target, TARGET_FROM_DYAD)
-export const TARGET_CENTRE = target.centre.clone()
-export const TARGET_AXIS = target.axis.clone()
-export const TARGET_OUT = FOCUS.clone().sub(target.centre).projectOnPlane(target.axis).normalize()
-export const TARGET_ALONG = onCore(target, TARGET_FROM_DYAD + 0.05).sub(onCore(target, TARGET_FROM_DYAD - 0.05)).normalize()
-
-// One A–T pair. Flat standard coordinates in ångströms, Olson et al. 2001: x to the major groove, y along the pair.
-export type Element = 'H' | 'C' | 'N' | 'O'
 export interface Atom {
   name: string
   base: 'A' | 'T'
   element: Element
-  at: [number, number, number]
+  /** Nanometres from FOCUS. */
+  at: Vector3
 }
 
-const A_ATOMS: Record<string, [number, number]> = {
-  "C1'": [-2.479, 5.346], N9: [-1.291, 4.498], C8: [0.024, 4.897], N7: [0.877, 3.902], C5: [0.071, 2.771], C6: [0.369, 1.398],
-  N6: [1.611, 0.909], N1: [-0.668, 0.532], C2: [-1.912, 1.023], N3: [-2.32, 2.29], C4: [-1.267, 3.124],
-}
-const T_ATOMS: Record<string, [number, number]> = {
-  "C1'": [-2.481, 5.354], N1: [-1.284, 4.5], C2: [-1.462, 3.135], O2: [-2.562, 2.608], N3: [-0.298, 2.407], C4: [0.994, 2.897],
-  O4: [1.944, 2.119], C5: [1.106, 4.338], C7: [2.466, 4.961], C6: [-0.024, 5.057],
-}
-const A_BONDS = ["C1' N9", 'N9 C8', 'C8 N7', 'N7 C5', 'C5 C6', 'C6 N6', 'C6 N1', 'N1 C2', 'C2 N3', 'N3 C4', 'C4 C5', 'C4 N9']
-const T_BONDS = ["C1' N1", 'N1 C2', 'C2 O2', 'C2 N3', 'N3 C4', 'C4 O4', 'C4 C5', 'C5 C7', 'C5 C6', 'C6 N1']
-
-/** Hydrogens are not in the table: they are placed at usual bond lengths, in the plane of the ring. */
-const CH = 1.08
-const NH = 1.01
-
-function build(): { atoms: Atom[]; bonds: [number, number][]; hydrogenBonds: [number, number][] } {
-  const atoms: Atom[] = []
+/** Which of the points are bonded, by their distance. */
+export function bondsOf(points: Vector3[]): [number, number][] {
   const bonds: [number, number][] = []
+  for (let i = 0; i < points.length; i++)
+    for (let j = i + 1; j < points.length; j++) if (points[i].distanceToSquared(points[j]) < BOND * BOND) bonds.push([i, j])
+  return bonds
+}
+
+/** Every atom of the pair that is in the file. X-rays do not show the hydrogens, so there are none. */
+export const PAIR = (() => {
+  const atoms: Atom[] = target.flatMap((r, s) =>
+    [...r.atoms].map(([name, at]) => ({ name, base: s ? ('T' as const) : ('A' as const), element: name[0] as Element, at: at.clone().sub(FOCUS) })),
+  )
   const index = (base: string, name: string) => atoms.findIndex((a) => a.base === base && a.name === name)
-  const link = (base: string, list: string[]) =>
-    list.forEach((b) => bonds.push(b.split(' ').map((n) => index(base, n)) as [number, number]))
-  const add = (base: 'A' | 'T', name: string, from: string, at: [number, number, number]) => {
-    atoms.push({ name, base, element: 'H', at })
-    bonds.push([index(base, from), atoms.length - 1])
-  }
-  for (const [base, table, flip] of [['A', A_ATOMS, 1], ['T', T_ATOMS, -1]] as const) {
-    for (const [name, [x, y]] of Object.entries(table)) {
-      atoms.push({ name, base, element: name[0] as Element, at: [x, y * flip, 0] })
-    }
-  }
-  link('A', A_BONDS)
-  link('T', T_BONDS)
-  const outward = (base: 'A' | 'T', from: string, neighbours: string[], length: number): [number, number, number] => {
-    const p = atoms[index(base, from)].at
-    let dx = 0
-    let dy = 0
-    for (const n of neighbours) {
-      const q = atoms[index(base, n)].at
-      const l = Math.hypot(p[0] - q[0], p[1] - q[1])
-      dx += (p[0] - q[0]) / l
-      dy += (p[1] - q[1]) / l
-    }
-    const l = Math.hypot(dx, dy)
-    return [p[0] + (dx / l) * length, p[1] + (dy / l) * length, 0]
-  }
-  add('A', 'H8', 'C8', outward('A', 'C8', ['N9', 'N7'], CH))
-  add('A', 'H2', 'C2', outward('A', 'C2', ['N1', 'N3'], CH))
-  // The two hydrogens of the amino group: 120 degrees from the C6–N6 bond, in the plane.
-  const n6 = atoms[index('A', 'N6')].at
-  const c6 = atoms[index('A', 'C6')].at
-  const bond = Math.atan2(n6[1] - c6[1], n6[0] - c6[0])
-  for (const [name, turn] of [['H61', -Math.PI / 3], ['H62', Math.PI / 3]] as const) {
-    add('A', name, 'N6', [n6[0] + NH * Math.cos(bond + turn), n6[1] + NH * Math.sin(bond + turn), 0])
-  }
-  add('T', 'H3', 'N3', outward('T', 'N3', ['C2', 'C4'], NH))
-  add('T', 'H6', 'C6', outward('T', 'C6', ['N1', 'C5'], CH))
-  // The methyl group: three hydrogens around the C5–C7 bond, 109.5 degrees from it.
-  const c7 = new Vector3(...atoms[index('T', 'C7')].at)
-  const away = c7.clone().sub(new Vector3(...atoms[index('T', 'C5')].at)).normalize()
-  const across = new Vector3(0, 0, 1).cross(away)
-  for (let i = 0; i < 3; i++) {
-    const round = across.clone().applyAxisAngle(away, (i * 2 * Math.PI) / 3)
-    const h = c7.clone().addScaledVector(away, 1.09 * Math.cos(1.2305)).addScaledVector(round, 1.09 * Math.sin(1.2305))
-    add('T', `H7${i + 1}`, 'C7', h.toArray() as [number, number, number])
-  }
   return {
     atoms,
-    bonds,
+    bonds: bondsOf(atoms.map((a) => a.at)),
     hydrogenBonds: [
-      [index('A', 'H61'), index('T', 'O4')],
-      [index('T', 'H3'), index('A', 'N1')],
+      [index('A', 'N6'), index('T', 'O4')],
+      [index('A', 'N1'), index('T', 'N3')],
     ],
   }
-}
+})()
 
-export const PAIR = build()
+// ---- Directions for the camera.
+
+const direction = (v: Vector3) => v.transformDirection(linker)
+const sugar = (r: 0 | 1) => target[r].atoms.get("C1'")!
+/** Along the double helix at the end of the journey. */
+export const TARGET_ALONG = direction(middleOf(REPEAT[TARGET + 4]).sub(middleOf(REPEAT[TARGET - 4])))
+/** Across the pair, from the sugar of A to the sugar of T. */
+export const TARGET_ACROSS = sugar(1).clone().sub(sugar(0)).projectOnPlane(TARGET_ALONG).normalize()
+const nucleosome = place(0, CORE_MIDDLE)
+export const TARGET_CENTRE = CORE_MIDDLE.clone().applyMatrix4(nucleosome)
+/** The line around which the DNA is wound: the direction in which the 146 base pairs spread the least. */
+export const TARGET_AXIS = (() => {
+  const points = REPEAT.slice(0, CORE_BP).map((p) => middleOf(p).applyMatrix4(nucleosome).sub(TARGET_CENTRE))
+  const mean = average(points)
+  let axis = new Vector3(0.3, 0.5, 0.8)
+  const all = points.reduce((s, p) => s + p.distanceToSquared(mean), 0)
+  for (let i = 0; i < 500; i++) {
+    const spread = new Vector3()
+    for (const p of points) spread.addScaledVector(p.clone().sub(mean), p.clone().sub(mean).dot(axis))
+    axis = axis.multiplyScalar(all).sub(spread).normalize()
+  }
+  return axis
+})()
+/** From the middle of the DNA's coil to the side where it runs past twice, away from both of its ends. */
+export const TARGET_BACK = TARGET_CENTRE.clone().sub(middleOf(REPEAT[CORE_BP / 2]).applyMatrix4(nucleosome)).projectOnPlane(TARGET_AXIS).normalize()

@@ -135,30 +135,43 @@ export class Threads {
   private color: number[] = []
   private index: number[] = []
   add(points: Vector3[], radii: number[], colors: Color[], sides = 4) {
+    finish(this.grow(points, (i) => radii[i], (i) => colors[i], sides))
+  }
+  /** The same for very long threads, with pauses on the way. */
+  *grow(points: Vector3[], radius: (i: number) => number, color: (i: number) => Color, sides: number): Generator<void, void, void> {
     const along = new Vector3()
     const x = new Vector3(0.36, 0.48, 0.8)
     const y = new Vector3()
     const n = new Vector3()
-    points.forEach((p, i) => {
+    for (const [i, p] of points.entries()) {
+      if (i % 400 === 399) yield
       along.subVectors(points[Math.min(i + 1, points.length - 1)], points[Math.max(i - 1, 0)]).normalize()
       x.addScaledVector(along, -x.dot(along)).normalize()
       y.crossVectors(along, x)
       const start = this.position.length / 3
+      const r = radius(i)
+      const c = color(i)
       for (let s = 0; s < sides; s++) {
         const a = (s / sides) * 2 * Math.PI
         n.set(0, 0, 0).addScaledVector(x, Math.cos(a)).addScaledVector(y, Math.sin(a))
-        this.position.push(p.x + n.x * radii[i], p.y + n.y * radii[i], p.z + n.z * radii[i])
+        this.position.push(p.x + n.x * r, p.y + n.y * r, p.z + n.z * r)
         this.normal.push(n.x, n.y, n.z)
-        this.color.push(colors[i].r, colors[i].g, colors[i].b)
+        this.color.push(c.r, c.g, c.b)
         if (i === 0) continue
-        const [b, c] = [start + s, start + ((s + 1) % sides)]
-        this.index.push(b - sides, c - sides, b, c - sides, c, b)
+        const [b, d] = [start + s, start + ((s + 1) % sides)]
+        this.index.push(b - sides, d - sides, b, d - sides, d, b)
       }
-    })
+    }
   }
   build(): BufferGeometry {
+    return finish(this.built())
+  }
+  *built(): Generator<void, BufferGeometry, void> {
     const geometry = new BufferGeometry()
-    for (const name of ['position', 'normal', 'color'] as const) geometry.setAttribute(name, new Float32BufferAttribute(this[name], 3))
+    for (const name of ['position', 'normal', 'color'] as const) {
+      geometry.setAttribute(name, new Float32BufferAttribute(this[name], 3))
+      yield
+    }
     geometry.setIndex(this.index)
     return geometry
   }

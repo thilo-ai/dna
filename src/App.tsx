@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createJourney, type Journey } from './journey.ts'
-import { KEYS } from './path.ts'
+import type { Room } from './frame.ts'
+import { KEYS, RESTS_FROM } from './path.ts'
 import { metresPerPixel } from './ruler.ts'
 import { Ruler, type DrawRuler } from './Ruler.tsx'
 import { ALSO_SIMPLIFIED, SOURCES, STOPS } from './sources.ts'
@@ -28,11 +29,42 @@ export function App() {
       return
     }
     const still = matchMedia('(prefers-reduced-motion: reduce)')
-    // Each text has the same height; the camera is at its stop when the middle of the text's section passes.
+    const sections = [...stops.current!.querySelectorAll('section')]
+    const cards = sections.map((s) => s.querySelector<HTMLElement>('.card')!)
+    let places: { top: number; height: number }[] = []
+    /** Where the texts stay while they are read: the `top` of their style, in pixels. */
+    let rest = 0
+    // The camera is at its stop when the middle of the text's section passes the middle of the screen.
     const wanted = () => {
-      const one = stops.current!.offsetHeight / STOPS.length
-      return Math.min(LAST, Math.max(0, (scrollY + innerHeight / 2) / one - 0.5))
+      const middle = scrollY + innerHeight / 2
+      const i = Math.max(0, places.findLastIndex((p) => p.top <= middle))
+      return Math.min(LAST, Math.max(0, i + (middle - places[i].top) / places[i].height - 0.5))
     }
+    /** The part of the screen that a text leaves free: beside it on wide screens, between it and the ruler on tall ones. */
+    const roomFor = (card: HTMLElement): Room => {
+      const [width, height] = [el.clientWidth, el.clientHeight]
+      const ruler = document.querySelector('.ruler')?.getBoundingClientRect()
+      const stage = el.getBoundingClientRect().top
+      const gap = Math.min(28, width * 0.04)
+      if (width / height < 0.9) {
+        const top = (ruler ? ruler.bottom - stage : 0) + gap
+        return { left: gap, right: width - gap, top, bottom: Math.max(top + 120, rest - card.offsetHeight - gap) }
+      }
+      return { left: card.getBoundingClientRect().right + gap, right: width - gap, top: gap, bottom: (ruler ? ruler.top - stage : height) - gap / 2 }
+    }
+    const measure = () => {
+      places = sections.map((s) => ({ top: s.offsetTop, height: s.offsetHeight }))
+      rest = parseFloat(getComputedStyle(cards[LAST]).top)
+      journey.resize(el.clientWidth, el.clientHeight, cards.slice(RESTS_FROM).map(roomFor))
+    }
+    // The texts of these stops fade while they come and go, so they do not slide across the picture.
+    const fadeCards = () => {
+      // On tall screens they pass over the picture, so there they are gone sooner.
+      const fade = innerHeight * (innerWidth / innerHeight < 0.9 ? 0.09 : 0.2)
+      const before = cards.slice(RESTS_FROM).map((card, i) => sections[RESTS_FROM + i].getBoundingClientRect().top + card.offsetTop - rest)
+      before.forEach((moved, i) => (cards[RESTS_FROM + i].style.opacity = String(Math.max(0, 1 - Math.max(0, Math.abs(moved) - 2) / fade))))
+    }
+    measure()
     let t = wanted()
     let frame = 0
     let before = 0
@@ -64,18 +96,22 @@ export function App() {
       frame = t === goal ? 0 : requestAnimationFrame(tick)
     }
     const wake = () => {
+      fadeCards()
       if (frame) return
       before = performance.now()
       frame = requestAnimationFrame(tick)
     }
     const observer = new ResizeObserver(() => {
-      journey.resize(el.clientWidth, el.clientHeight)
+      measure()
       draw()
       wake()
     })
     observer.observe(el)
     addEventListener('scroll', wake, { passive: true })
-    void document.fonts.ready.then(draw)
+    void document.fonts.ready.then(() => {
+      measure()
+      draw()
+    })
     return () => {
       cancelAnimationFrame(frame)
       observer.disconnect()
@@ -99,8 +135,8 @@ export function App() {
             </div>
           </div>
           <h1>From the human body to the atoms of DNA</h1>
-          {STOPS.map((stop) => (
-            <section key={stop.title}>
+          {STOPS.map((stop, i) => (
+            <section key={stop.title} className={i >= RESTS_FROM ? 'rest' : undefined}>
               <div className="card">
                 <h2>{stop.title}</h2>
                 <p className="size">{stop.size}</p>
@@ -140,6 +176,11 @@ export function App() {
         </section>
       </main>
       <footer>
+        <p>
+          Measured structures from the <a href="https://www.rcsb.org">Protein Data Bank</a>: nucleosome{' '}
+          <a href="https://doi.org/10.2210/pdb1AOI/pdb">1AOI</a> by Luger, Mäder, Richmond, Sargent and Richmond (1997); double helix{' '}
+          <a href="https://doi.org/10.2210/pdb1BNA/pdb">1BNA</a> by Drew, Wing, Takano, Broka, Tanaka, Itakura and Dickerson (1981).
+        </p>
         <p>
           Idea and direction: Igor Jeremić (<a href="https://github.com/ijdigital">@ijdigital</a> on GitHub). Built with{' '}
           <a href="https://thilo-ai.com">Thilo-AI</a>.
