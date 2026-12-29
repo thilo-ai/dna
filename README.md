@@ -15,11 +15,19 @@ npm run check    # measure the built scenes and test the ruler against a real ca
 
 The ruler (`src/ruler.ts`) is calculated from the same camera in every frame. It is right for things at the depth of the middle of the picture. `npm run check` puts points at the marks of the ruler and compares them with where the camera shows them, along the whole path.
 
+## Look
+
+`src/look.ts` has everything about the way of drawing: matte surfaces, thin edges, see-through layers, cuts and the soft light behind the picture. Edges and cuts are calculated in the shader, so a line has the same width at every scale. A cut is a distance written in GLSL; what lies below zero is not drawn. Far things melt into the light behind them.
+
+The man is one surface: `src/scenes/figure.ts` describes soft parts that melt into each other, and `measure` and `surface` in `src/scenes/kit.ts` turn that into triangles. The many cells far away in the marrow are flat squares on which the shader draws a round ball, so their outlines are smooth and they cost almost nothing.
+
+To keep scrolling smooth, scenes are built in slices of a few milliseconds and sent to the graphics chip before they are needed. Phones get simpler shapes, and if the pictures still come too slowly, the site draws with fewer pixels.
+
 ## Sizes
 
 All sizes are in `src/sizes.ts`, in metres. The sources are in `src/sources.ts` and on the site under "Sizes and sources" (`/#sources`), together with what is simplified.
 
-This is the rough version: only balls, tubes and boxes in flat colours, also for the body and the DNA. No models or structure files are used. The positions of the atoms are typed in from a published table.
+No models or structure files are used: every shape is built in code. The positions of the atoms are typed in from a published table.
 
 ## Deploy
 
@@ -28,6 +36,8 @@ Every push to `main` builds the site and copies it to https://dna.demo.thilo-ai.
 ## Credits
 
 Idea and direction: Igor Jeremić ([@ijdigital](https://github.com/ijdigital) on GitHub). Built with [Thilo-AI](https://thilo-ai.com).
+
+The way of drawing is inspired by [Visualize](https://github.com/Aaryan1524/Visualize) by [Aaryan1524](https://github.com/Aaryan1524), MIT license. It is not installed and none of its code is used.
 
 ## License
 

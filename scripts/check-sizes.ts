@@ -5,6 +5,7 @@ import { distanceAt, KEYS, viewAt } from '../src/path.ts'
 import { FOV, metresPerPixel, ticks } from '../src/ruler.ts'
 import { body } from '../src/scenes/body.ts'
 import { cell } from '../src/scenes/cell.ts'
+import { finish } from '../src/scenes/kit.ts'
 import { nucleus } from '../src/scenes/nucleus.ts'
 import * as size from '../src/sizes.ts'
 
@@ -16,12 +17,12 @@ function check(name: string, value: number, wanted: number, tolerance: number) {
 }
 
 // Sizes, measured on the finished geometry.
-const man = body()
+const man = finish(body())
 const box = new Box3().setFromObject(man.group.children[0].children[0], true)
 check('man, height in m', box.max.y - box.min.y, size.MAN.stature, 0.012)
 const rim = new Box3().setFromObject(man.group.children[0].children[1], true)
 check('hip bone rim, top above the floor in m', rim.max.y + size.MAN.crestHeight - size.CREST_THICKNESS / 2, size.MAN.crestHeight, 0.002)
-for (const [scene, wanted] of [[cell(), size.CELL], [nucleus(), size.NUCLEUS]] as const) {
+for (const [scene, wanted] of [[finish(cell()), size.CELL], [finish(nucleus()), size.NUCLEUS]] as const) {
   let width = 0
   scene.group.traverse((o) => {
     if (o instanceof Mesh && !(o instanceof InstancedMesh) && o.geometry instanceof SphereGeometry) width = 2 * o.geometry.parameters.radius * scene.unit

@@ -22,7 +22,7 @@ export function App() {
     const el = canvas.current!
     let journey: Journey
     try {
-      journey = createJourney(el)
+      journey = createJourney(el, () => draw())
     } catch {
       setBroken(true)
       return
@@ -36,6 +36,9 @@ export function App() {
     let t = wanted()
     let frame = 0
     let before = 0
+    // Times between pictures while the camera moves, to notice a device that cannot keep up.
+    let slow = 0
+    let count = 0
     const draw = () => {
       const distance = journey.draw(t)
       drawRuler.current?.(metresPerPixel(distance, el.clientHeight))
@@ -46,6 +49,14 @@ export function App() {
       // The time of a frame can lie just before the moment it was asked for.
       const seconds = Math.min(0.1, Math.max(0, (now - before) / 1000))
       before = now
+      if (seconds > 0.004) {
+        count++
+        if (seconds > 0.024) slow++
+        if (count === 24) {
+          if (slow > 12) journey.faster()
+          slow = count = 0
+        }
+      }
       const goal = wanted()
       t += still.matches ? goal - t : (goal - t) * (1 - Math.exp(-seconds * 5))
       if (Math.abs(goal - t) < 0.0004) t = goal
@@ -132,6 +143,10 @@ export function App() {
         <p>
           Idea and direction: Igor Jeremić (<a href="https://github.com/ijdigital">@ijdigital</a> on GitHub). Built with{' '}
           <a href="https://thilo-ai.com">Thilo-AI</a>.
+        </p>
+        <p>
+          The way of drawing is inspired by <a href="https://github.com/Aaryan1524/Visualize">Visualize</a> by{' '}
+          <a href="https://github.com/Aaryan1524">Aaryan1524</a> (MIT license).
         </p>
       </footer>
     </>
