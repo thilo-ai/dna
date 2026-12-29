@@ -57,6 +57,9 @@ export const NUCLEUS = 8 * UM
 /** Distance between the centre of the cell and the centre of its nucleus. Drawn by eye. */
 export const NUCLEUS_OFFSET = 1.15 * UM
 
+/** All the DNA in one cell of a man, stretched out. */
+export const DNA_LENGTH = 2.05
+
 export const FIBRE = 24 * NM
 
 /** Width of the double helix where it is drawn as a plain tube. Its other sizes are measured in the structure files. */

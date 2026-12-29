@@ -1,7 +1,10 @@
-import { Matrix4, PerspectiveCamera, Scene as World, Vector3, WebGLRenderer } from 'three'
+import { Matrix4, PerspectiveCamera, Quaternion, Scene as World, Vector3, WebGLRenderer } from 'three'
 import { FOV } from './ruler.ts'
 import { frameAt, framesFor, type Frame, type Room } from './frame.ts'
-import { viewAt } from './path.ts'
+import { NUCLEUS_CENTRE, viewAt } from './path.ts'
+import { BEADS, smooth, unit } from './pack.ts'
+import { modelDistances, tiltFor, type Handles, type Posture } from './posture.ts'
+import { NM } from './sizes.ts'
 import { backdrop, lights, setFrame, setLight } from './look.ts'
 import { opacityAt, PHONE, type Scene } from './scenes/kit.ts'
 import { body } from './scenes/body.ts'
@@ -11,12 +14,15 @@ import { cell } from './scenes/cell.ts'
 import { nucleus } from './scenes/nucleus.ts'
 import { chromatin } from './scenes/chromatin.ts'
 import { pair } from './scenes/pair.ts'
+import { model, PULL, type Model } from './scenes/model.ts'
 
 export interface Journey {
-  /** `rooms`: the parts of the screen that the text leaves free, for the stops where the camera waits. */
-  resize(width: number, height: number, rooms: Room[]): void
+  /** `rooms`: the parts of the screen that the texts leave free, one per stop, and the one for the model after the journey. */
+  resize(width: number, height: number, rooms: Room[], modelRoom: Room): void
   /** Draws the picture at t and answers how far the middle of the picture is, in metres. */
   draw(t: number): number
+  /** Draws the model that the visitor plays with. `handles` are the places on the screen where the strands can be held. */
+  drawModel(posture: Posture): { distance: number; handles?: Handles }
   /** Draws with fewer pixels from now on, because the pictures come too slowly. */
   faster(): void
   dispose(): void
@@ -37,13 +43,14 @@ export function createJourney(canvas: HTMLCanvasElement, changed: () => void): J
   const rig = lights()
   world.add(backdrop(), rig)
   const scenes: Scene[] = []
+  let toy: Model | undefined
   let stopped = false
   let drawnAt = 0
   let timer = 0
   const build = async () => {
-    for (const make of SCENES) {
+    for (const make of [...SCENES, model]) {
       const making = make()
-      let scene: Scene | undefined
+      let scene: Scene | Model | undefined
       while (!scene) {
         // The man comes first and quickly; the rest fits between two pictures.
         const until = performance.now() + (scenes.length && performance.now() - drawnAt < 250 ? 6 : 30)
@@ -63,12 +70,20 @@ export function createJourney(canvas: HTMLCanvasElement, changed: () => void): J
       if (stopped) return
       // Draw it once into a single pixel. This sends it to the graphics chip now, not in the middle of a scroll.
       for (const s of scenes) s.group.visible = false
+      if ('show' in scene) scene.show(BEADS, 0)
       scene.group.visible = true
       renderer.setViewport(0, 0, 1, 1)
       renderer.render(world, camera)
       renderer.setViewport(0, 0, cssWidth, cssHeight)
-      scenes.push(scene)
-      canvas.dataset.scenes = String(scenes.length)
+      if ('show' in scene) {
+        // Once more with the loose helix, which was hidden in the thread.
+        scene.show(0.05, 0)
+        renderer.setViewport(0, 0, 1, 1)
+        renderer.render(world, camera)
+        renderer.setViewport(0, 0, cssWidth, cssHeight)
+        toy = scene
+      } else scenes.push(scene)
+      canvas.dataset.scenes = String(scenes.length + (toy ? 1 : 0))
       changed()
     }
   }
@@ -84,13 +99,35 @@ export function createJourney(canvas: HTMLCanvasElement, changed: () => void): J
   let frames: Frame[] = []
   const turn = new Matrix4()
   const origin = new Vector3()
+  let modelRoom: Room = { left: 0, top: 0, right: 1, bottom: 1 }
+  let distanceOf = (_: number) => 1
+  let tilt = 0
+
+  /** Makes a thing as see-through as it has to be at this distance. */
+  const fade = ({ material, stops }: Scene['fades'][number], distance: number, factor = 1) => {
+    const opacity = opacityAt(stops, distance) * factor
+    material.visible = opacity > 0.004
+    material.opacity = opacity
+    // While something fades, blending already smooths its edges.
+    if (material.userData.cleanCut) material.alphaToCoverage = opacity >= 1
+    material.transparent = opacity < 1 || material.userData.seeThrough === true
+  }
+  /** Puts the middle of the picture to a place of the screen, given in pixels from its middle. This moves the picture without scaling it. */
+  const aim = (x: number, y: number) => {
+    camera.setViewOffset(cssWidth, height, -x, -y, cssWidth, height)
+    const ratio = renderer.getPixelRatio()
+    setFrame((cssWidth / 2 + x) * ratio, (height / 2 - y) * ratio, height * ratio, ratio)
+  }
 
   return {
-    resize(width, h, rooms) {
+    resize(width, h, rooms, forModel) {
       height = h
       ;[cssWidth, cssHeight] = [width, h]
       camera.aspect = width / h
       frames = framesFor(width, h, rooms)
+      modelRoom = forModel
+      tilt = tiltFor(width, h)
+      distanceOf = modelDistances(h, forModel, tilt)
       fit()
     },
     faster() {
@@ -103,10 +140,7 @@ export function createJourney(canvas: HTMLCanvasElement, changed: () => void): J
       const view = viewAt(t)
       const frame = frameAt(frames, t)
       const distance = view.distance * frame.further
-      // This moves the picture without scaling it.
-      camera.setViewOffset(cssWidth, height, -frame.x, -frame.y, cssWidth, height)
-      const ratio = renderer.getPixelRatio()
-      setFrame((cssWidth / 2 + frame.x) * ratio, (height / 2 - frame.y) * ratio, height * ratio, ratio)
+      aim(frame.x, frame.y)
       const eye = view.look.clone().add(frame.shift).addScaledVector(view.from, distance)
       turn.lookAt(view.from, origin, view.up)
       camera.quaternion.setFromRotationMatrix(turn)
@@ -115,25 +149,73 @@ export function createJourney(canvas: HTMLCanvasElement, changed: () => void): J
 
       // The camera stays at zero and one unit is the distance to the middle of the picture.
       // So the numbers are small at every scale and no scene has to be swapped for another.
+      if (toy) toy.group.visible = false
       let walled = false
       for (const s of [...scenes].reverse()) {
         const pixels = (s.size / distance) * height
         s.group.visible = !walled && pixels > 1.5
+        s.group.quaternion.identity()
         s.group.scale.setScalar(s.unit / distance)
         s.group.position.copy(eye).multiplyScalar(-1 / distance)
-        for (const f of s.fades) {
-          const opacity = opacityAt(f.stops, view.distance)
-          f.material.visible = opacity > 0.004
-          f.material.opacity = opacity
-          // While something fades, blending already smooths its edges.
-          if (f.material.userData.cleanCut) f.material.alphaToCoverage = opacity >= 1
-          f.material.transparent = opacity < 1 || f.material.userData.seeThrough === true
-        }
+        for (const f of s.fades) fade(f, view.distance)
         // Inside a closed wall nothing beyond it can be seen.
         if (s.wall && eye.distanceTo(s.wall.centre) < s.wall.radius * 0.995) walled = true
       }
       renderer.render(world, camera)
       return distance
+    },
+    drawModel({ pack, open, yaw, pitch }) {
+      drawnAt = performance.now()
+      const distance = distanceOf(pack)
+      const [x, y] = [(modelRoom.left + modelRoom.right - cssWidth) / 2, (modelRoom.top + modelRoom.bottom - height) / 2]
+      aim(x, y)
+      camera.quaternion.identity()
+      camera.updateMatrixWorld()
+      rig.quaternion.identity()
+      // The same light as in the journey, from the double helix back to the nucleus.
+      setLight(8 - 3 * pack)
+      for (const s of scenes) s.group.visible = false
+      if (!toy) {
+        renderer.render(world, camera)
+        return { distance }
+      }
+      toy.show(pack, open)
+      // First the slope of the picture, then the way the visitor has turned it.
+      const turned = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), pitch)
+      turned.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -tilt)).multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw))
+      // The chain lies along x in the nucleus and along y here.
+      const lying = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2)
+      // On the way to the nucleus the middle of the picture moves from the beads to the middle of the nucleus.
+      const [near, far] = [distanceOf(BEADS), distanceOf(1)]
+      const look = NUCLEUS_CENTRE.clone().applyQuaternion(lying).multiplyScalar(unit((distance - near) / (far - near)))
+      const place = look.applyQuaternion(turned).multiplyScalar(-1 / distance)
+      place.z -= 1
+      toy.group.visible = true
+      toy.group.quaternion.copy(turned)
+      toy.group.scale.setScalar(NM / distance)
+      toy.group.position.copy(place)
+      const around = scenes.find((s) => s.name === 'nucleus')
+      if (around && pack > BEADS) {
+        around.group.visible = true
+        around.group.quaternion.copy(turned).multiply(lying)
+        around.group.scale.setScalar(around.unit / distance)
+        around.group.position.copy(place)
+        // It comes up only when the beads have become small, so nothing stands in front of them.
+        for (const f of around.fades) fade(f, distance, smooth(unit((pack - BEADS - 0.03) / 0.2)))
+      }
+      renderer.render(world, camera)
+      if (pack > 0.03) return { distance }
+      toy.group.updateMatrixWorld()
+      const onScreen = (p: Vector3) => {
+        const v = p.clone().applyMatrix4(toy!.group.matrixWorld).project(camera)
+        return { x: ((v.x + 1) / 2) * cssWidth, y: ((1 - v.y) / 2) * height }
+      }
+      const [a, b] = toy.tips.map(onScreen)
+      const top = onScreen(new Vector3(0, (toy.tips[0].y + toy.tips[1].y) / 2, 0))
+      const [right, down] = [Math.cos(tilt), Math.sin(tilt)]
+      const across = (p: { x: number; y: number }) => Math.abs((p.x - top.x) * right + (p.y - top.y) * down)
+      const perMetre = height / (2 * distance * Math.tan((FOV * Math.PI) / 360))
+      return { distance, handles: { ...top, right, down, away: Math.max(across(a), across(b)) + 32, pull: PULL * NM * perMetre } }
     },
     dispose() {
       stopped = true

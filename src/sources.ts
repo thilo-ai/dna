@@ -103,6 +103,8 @@ export interface Stop {
   title: string
   size: string
   text: string
+  /** The text for visitors who have asked their device for less motion. */
+  calm?: string
   simplified: string
 }
 
@@ -111,6 +113,7 @@ export const STOPS: Stop[] = [
     title: 'A man',
     size: '1.76 m tall',
     text: 'Scroll, and the camera flies into him, down to the atoms of his DNA.',
+    calm: 'Scroll through ten still pictures, from him down to the atoms of his DNA.',
     simplified: 'He has average measures; his shape between them and his simple face are drawn by eye, and his chest is flatter than the mean. In the opening, the layers of skin, fat and muscle and the bones are drawn by eye. No organs are drawn.',
   },
   {
@@ -169,11 +172,23 @@ export const STOPS: Stop[] = [
   },
 ]
 
+/** The model that the visitor plays with after the journey. */
+export const PLAY = {
+  title: 'Now it is in your hands',
+  stages: [
+    { name: 'Loose thread', text: 'Drag the helix to turn it. Pull the two round handles to part its strands. Then pack it with the slider.' },
+    { name: 'Beads on a string', text: 'The thread winds around proteins, the histones. That alone makes it more than four times shorter.' },
+    { name: 'Full nucleus', text: 'All the DNA of one cell, about two metres in 46 pieces, folded into a ball far too small to see.' },
+  ],
+  simplified: 'How the thread bends between the beads is made up. Between the beads and the nucleus the numbers only run on evenly.',
+}
+
 export const ALSO_SIMPLIFIED = [
   'The ruler is right for things at the depth of the middle of the picture. Nearer things look larger, farther things smaller.',
   'The body, the hip bone, the marrow, the cell and the nucleus are cut open to show what is inside. A thin film marks some of what was cut away. The parts fade as the camera comes close.',
   'The nucleosome and the double helix were measured in crystals, not in a living cell. The histones in 1AOI are those of a frog, and the DNA in both was made in the laboratory.',
-  'Everything stands still. Colours are chosen to tell things apart.',
+  'In the model at the end, the loose helix is 1BNA three times in a row, and the beads are 1AOI, wound as measured. How the strands part and how the thread winds up is made up; in a cell, other proteins do that work. While the slider moves, more and more thread comes into the picture.',
+  'Nothing moves by itself. Colours are chosen to tell things apart.',
   'The sizes are averages from different people and cells, not from one man.',
   'Parts of the body without a source, such as the shape of the face, are drawn by eye.',
 ]

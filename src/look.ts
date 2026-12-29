@@ -1,9 +1,10 @@
 // How everything is drawn: matte surfaces, thin pale edges, see-through layers, cuts, and one soft light behind it all.
 // The way of drawing is inspired by Visualize by Aaryan1524 (MIT), https://github.com/Aaryan1524/Visualize. None of its code is used.
 import {
-  AdditiveBlending, Color, DataTexture, DirectionalLight, FrontSide, Group, HemisphereLight, LinearFilter, Mesh, MeshStandardMaterial, PlaneGeometry,
+  AdditiveBlending, Color, DataTexture, DirectionalLight, FrontSide, Group, HemisphereLight, LinearFilter, Mesh, MeshLambertMaterial, MeshStandardMaterial, PlaneGeometry,
   Quaternion, ShaderMaterial, Sprite, SpriteMaterial, Vector3, Vector4, type Side,
 } from 'three'
+import { PHONE } from './phone.ts'
 
 /** Shared by all materials, so that far things melt into the same light that is behind them. */
 const shared = {
@@ -46,9 +47,10 @@ float grainAt(vec3 p) { return 0.62 * grainNoise(p + 40.0) + 0.38 * grainNoise(p
 /** The colour of the light at every stop of the journey. */
 const GLOWS = ['#343a4c', '#3a3538', '#4a3623', '#4c272c', '#482734', '#322b5a', '#222e5c', '#1f3759', '#1c4056', '#28404f'].map((c) => new Color(c))
 
+/** The light of stop t, also between two stops. */
 export function setLight(t: number) {
   const i = Math.min(Math.floor(t), GLOWS.length - 2)
-  shared.uGlow.value.lerpColors(GLOWS[i], GLOWS[i + 1], t - i)
+  shared.uGlow.value.lerpColors(GLOWS[i], GLOWS[i + 1], Math.min(1, t - i))
 }
 
 export function setFrame(middleX: number, middleY: number, height: number, edge: number) {
@@ -139,9 +141,12 @@ gl_Position = projectionMatrix * mvPosition;
 `
 const BALL_VARYINGS = 'varying vec3 vBallX;\nvarying vec3 vBallY;\nvarying vec3 vBallZ;\nvarying vec2 vBallAt;\nvarying vec3 vBallSeed;'
 
-export function matte(color: string, look: Look = {}): MeshStandardMaterial {
+/** Phones calculate the light in a simpler way, without any shine. */
+export type Matte = MeshStandardMaterial | MeshLambertMaterial
+
+export function matte(color: string, look: Look = {}): Matte {
   const { side = FrontSide, edge = 0.5, rim = 0.22, glass, cut, shade, box = false, vertexColors = false, haze = 0.42, grain, paint, ownColor = false, cleanCut = false, ball } = look
-  const material = new MeshStandardMaterial({ color, side, roughness: 0.86, metalness: 0, vertexColors })
+  const material: Matte = PHONE ? new MeshLambertMaterial({ color, side, vertexColors }) : new MeshStandardMaterial({ color, side, roughness: 0.86, metalness: 0, vertexColors })
   if (glass !== undefined) {
     material.transparent = true
     material.depthWrite = false
@@ -220,8 +225,12 @@ ${ball === undefined ? '' : 'normal = normalize(vBallX * onBall.x + vBallY * onB
     vec3 g = vPlace * ${grain[0].toFixed(3)};
     // Where the grains get smaller than a pixel they fade out, so nothing flickers.
     float seen = 1.0 - smoothstep(0.35, 1.1, length(fwidth(g)));
-    float here = grainAt(g);
-    lit *= 1.0 + ${grain[1].toFixed(3)} * seen * ((here - 0.5) + 1.8 * (here - grainAt(g + vec3(0.22, -0.3, -0.24))));
+    ${
+      PHONE
+        ? `lit *= 1.0 + ${grain[1].toFixed(3)} * seen * (grainNoise(g + 40.0) - 0.5);`
+        : `float here = grainAt(g);
+    lit *= 1.0 + ${grain[1].toFixed(3)} * seen * ((here - 0.5) + 1.8 * (here - grainAt(g + vec3(0.22, -0.3, -0.24))));`
+    }
   }`
       : ''
   }

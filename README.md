@@ -1,6 +1,6 @@
 # dna
 
-One continuous journey from the human body to the atoms of DNA. The visitor scrolls, and the camera flies from a whole man into his hip bone, through the marrow into a cell that will become a red blood cell, through its nucleus, along the chromatin to one nucleosome, to the double helix, and ends at the atoms of one A–T pair. React, TypeScript, Vite and Three.js, frontend only.
+One continuous journey from the human body to the atoms of DNA. The visitor scrolls, and the camera flies from a whole man into his hip bone, through the marrow into a cell that will become a red blood cell, through its nucleus, along the chromatin to one nucleosome, to the double helix, and ends at the atoms of one A–T pair. After that the DNA is in the visitor's hands: turn it, pull its strands apart, and pack it into a nucleus. React, TypeScript, Vite and Three.js, frontend only.
 
 ```bash
 npm install
@@ -18,6 +18,18 @@ At the last four stops, from the chromatin to the A–T pair, the camera waits w
 The DNA of the chain is one unbroken plain tube. On the way to the nucleosome the detailed DNA comes up under it, and then the tube dissolves everywhere at once, by the distance of the camera. The same happens again where the strands and bases turn into single atoms.
 
 The ruler (`src/ruler.ts`) is calculated from the same camera in every frame. It is right for things at the depth of the middle of the picture. `npm run check` puts points at the marks of the ruler and compares them with where the camera shows them, along the whole path.
+
+## The model at the end
+
+`src/scenes/model.ts` has the loose helix and the long thread, `src/play.ts` the mouse, finger and keyboard, and `src/PackCard.tsx` the slider and the numbers. The model uses the canvas, the ruler and the nucleus of the journey.
+
+`src/pack.ts` bends the thread. It is one line of nearly fixed length: straight at first, then wound around the histones from the middle outwards, until it lies exactly as in 1AOI. Up to the beads, the length and the size next to the slider are measured on the model. From there they run on evenly to 205 cm of DNA in a nucleus 8 µm wide. `src/posture.ts` finds the distance at which the model fits between the text and the ruler.
+
+## Phones and reduced motion
+
+`src/phone.ts` decides what counts as a phone: a device that is used with a finger. It gets fewer cells, coarser shapes and materials without shine. On tall screens every picture is placed between the ruler and the text.
+
+With `prefers-reduced-motion` there is no flight. Each stop is a still picture that fades into the next one, and the model moves only while the visitor moves it.
 
 ## Look
 

@@ -28,8 +28,7 @@ export function finish<T>(making: Generator<void, T, void>): T {
   }
 }
 
-/** Phones get slightly simpler shapes; on their small screens the difference cannot be seen. */
-export const PHONE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+export { PHONE } from '../phone.ts'
 
 export interface Fade {
   material: Material

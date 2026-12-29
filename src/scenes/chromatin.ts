@@ -8,16 +8,16 @@ import {
   bondsOf, chainLine, CHAIN_STEP, CORE_BP, CORE_MIDDLE, FOCUS, HISTONES, LINKER_MIDDLE, middleAt, place, REPEAT, REPEAT_BP, smooth, strand, strandPoints, TARGET,
 } from '../dna.ts'
 import { HELIX, NM, VAN_DER_WAALS } from '../sizes.ts'
-import { letter, type Element, type Letter } from '../structures.ts'
+import { letter, type Element, type Letter, type Residue } from '../structures.ts'
 import { ballAt, many, PHONE, sticks, surface, Threads, type Fade, type Grid, type Making } from './kit.ts'
 import { matte, type Look } from '../look.ts'
 import { BOND_RADIUS, SHRINK } from './pair.ts'
 
 /** H3, H4, H2A, H2B. */
 const HISTONE_COLORS = ['#6f86c9', '#5fa58d', '#cda25a', '#c27a6b']
-const BASES: Record<Letter, string> = { A: '#6cb07c', T: '#d47068', G: '#dcb357', C: '#6590d2' }
-const STRANDS = ['#c9cde0', '#9aa2c8']
-const DNA = '#b4bad6'
+export const BASES: Record<Letter, string> = { A: '#6cb07c', T: '#d47068', G: '#dcb357', C: '#6590d2' }
+export const STRANDS = ['#c9cde0', '#9aa2c8']
+export const DNA = '#b4bad6'
 /**
  * Repeats with strands, bases and finer proteins, counted from the target. On the way to one nucleosome the camera looks
  * along the chain towards smaller numbers. There the detail goes on until the chain is lost in the light behind it.
@@ -39,7 +39,7 @@ const SLEEVE: Stops = [[2.8e-8, 0.36], [2.25e-8, 0.36], [1.56e-8, 0]]
 /** The same once more, where the double helix is made of atoms: they come up under the strands and bases, which then dissolve. */
 const [ATOMS_HIDDEN, ATOMS_READY, ATOMS_BARE] = [2.25e-8, 2.05e-8, 1.56e-8]
 
-const STRAND = 0.15
+export const STRAND = 0.15
 /** Where the atoms are drawn, the strand is only a thin line through the phosphorus atoms. */
 const THIN = 0.06
 
@@ -85,6 +85,9 @@ function* histones(step: number, soft: number): Generator<void, BufferGeometry, 
   return mergeGeometries(parts)
 }
 
+/** The finished histones, kept for the model that the visitor plays with. */
+export const histoneShapes: { coarse?: BufferGeometry; fine?: BufferGeometry } = {}
+
 /** The links from the strands to the bases. */
 function links(from: number, to: number): BufferGeometry {
   const threads = new Threads()
@@ -100,23 +103,25 @@ function links(from: number, to: number): BufferGeometry {
   return threads.build()
 }
 
-/** Every base as a flat plate with the outline of its atoms. */
+/** A base as a flat plate with the outline of its atoms. */
+export function plate(residue: Residue): BufferGeometry {
+  // The atoms of the sugar have a prime in their name, those of the phosphate a P.
+  const atoms = [...residue.atoms].filter(([name]) => !/['P]/.test(name)).map(([, at]) => at)
+  const middle = atoms.reduce((s, p) => s.add(p), new Vector3()).divideScalar(atoms.length)
+  const a = residue.atoms.get('N1')!
+  const up = residue.atoms.get('N3')!.clone().sub(a).cross(residue.atoms.get('C5')!.clone().sub(a)).normalize()
+  const corners = atoms.flatMap((p) => {
+    const out = p.clone().addScaledVector(p.clone().sub(middle).normalize(), 0.04)
+    return [out.clone().addScaledVector(up, 0.08), out.addScaledVector(up, -0.08)]
+  })
+  return painted(new ConvexGeometry(corners), BASES[letter(residue)])
+}
+
 function* plates(from: number, to: number): Generator<void, BufferGeometry, void> {
   const parts: BufferGeometry[] = []
   for (let i = from; i < to; i++) {
     if (i % 12 === 0) yield
-    for (const residue of REPEAT[i]) {
-      // The atoms of the sugar have a prime in their name, those of the phosphate a P.
-      const atoms = [...residue.atoms].filter(([name]) => !/['P]/.test(name)).map(([, at]) => at)
-      const middle = atoms.reduce((s, p) => s.add(p), new Vector3()).divideScalar(atoms.length)
-      const a = residue.atoms.get('N1')!
-      const up = residue.atoms.get('N3')!.clone().sub(a).cross(residue.atoms.get('C5')!.clone().sub(a)).normalize()
-      const corners = atoms.flatMap((p) => {
-        const out = p.clone().addScaledVector(p.clone().sub(middle).normalize(), 0.04)
-        return [out.clone().addScaledVector(up, 0.08), out.addScaledVector(up, -0.08)]
-      })
-      parts.push(painted(new ConvexGeometry(corners), BASES[letter(residue)]))
-    }
+    parts.push(...REPEAT[i].map(plate))
   }
   return mergeGeometries(parts)
 }
@@ -196,6 +201,7 @@ export function* chromatin(): Making {
   const detailed = (k: number) => k >= DETAILED[0] && k <= DETAILED[1]
 
   const [coarse, coarsest, fine] = [yield* histones(PHONE ? 0.8 : 0.65, 0.8), yield* histones(1.3, 1), yield* histones(PHONE ? 0.36 : 0.3, 0.36)]
+  Object.assign(histoneShapes, { coarse, fine })
   grouped(coarse, protein, pick(cores, (k) => k < DETAILED[0]), 20)
   grouped(coarse, protein, pick(cores, (k) => k > DETAILED[1]), 20)
   grouped(fine, detail, pick(cores, detailed), GROUP)
@@ -315,7 +321,8 @@ export function* chromatin(): Making {
   const coresBehind: Matrix4[] = []
   const behind = new Threads()
   const reach = Math.round(232 / CHAIN_STEP)
-  for (const [c, [x, y, z, tilt]] of ways.entries()) {
+  // Phones draw only the nearest of them.
+  for (const [c, [x, y, z, tilt]] of ways.slice(0, PHONE ? 4 : undefined).entries()) {
     yield
     const line = (s: number, out = new Vector3()) => {
       chainLine(s * (c % 2 ? -1 : 1) + c * 90, out)
