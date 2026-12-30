@@ -44,7 +44,13 @@ export const MAN = {
   crestBreadth: 0.2754,
 }
 
+/** The rim of the hip bone at its thickest point in front, the iliac tubercle. */
 export const CREST_THICKNESS = 16.9 * MM
+/** Thickness every 2 cm along the rim, from its front end, in 85 male hip bones: of the rim, and of the blade 2.5 cm below it. */
+export const RIM_PROFILE = [8.8, 11.8, 13.5, 15.2, 11.9, 8.9, 8.5, 10.1, 12.5, 15.0, 16.5].map((mm) => mm * MM)
+export const BLADE_PROFILE = [8.4, 8.5, 8.8, 8.1, 5.5, 4.2, 5.8, 9.9, 12.7, 14.8, 15.9].map((mm) => mm * MM)
+/** Mean length of the rim in the same bones, right and left. */
+export const RIM_LENGTH = 0.219
 export const STRUT_THICKNESS = 118.81 * UM
 export const STRUT_GAP = 509.79 * UM
 

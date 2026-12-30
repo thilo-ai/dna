@@ -148,11 +148,18 @@ h1 {
   white-space: nowrap;
 }
 
+/* Under the number it belongs to, and right above the slider. */
+.play .note {
+  font-size: 0.85rem;
+  line-height: 1.25;
+  color: var(--quiet);
+}
+
 .play input {
   display: block;
   width: 100%;
   height: 2.75rem;
-  margin-top: 0.3rem;
+  margin-top: 0.1rem;
   accent-color: var(--accent);
   cursor: pointer;
 }
@@ -286,16 +293,95 @@ h1 {
   font-variant-numeric: tabular-nums;
 }
 
+#microscope,
 #sources,
 footer {
   padding-inline: max(clamp(1rem, 4vw, 3.5rem), (100vw - 52rem) / 2);
   background: #12111b;
 }
 
+#microscope {
+  padding-block: 4rem 0;
+}
+
 #sources {
   padding-block: 4rem 3rem;
 }
 
+#microscope .lead {
+  max-width: 40rem;
+  color: var(--quiet);
+}
+
+#microscope article {
+  margin-top: 2.2rem;
+  padding-top: 1rem;
+  border-top: 1px solid #ffffff1f;
+}
+
+#microscope h3 {
+  font-size: 1.25rem;
+  font-weight: 500;
+}
+
+#microscope article > p {
+  max-width: 40rem;
+  margin-top: 0.6rem;
+}
+
+#microscope .credit {
+  font-size: 0.85rem;
+  color: var(--quiet);
+  overflow-wrap: anywhere;
+}
+
+/* Two square pictures of the same width in metres, so one line under each shows the scale of both. */
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8rem;
+  max-width: 44rem;
+  margin-top: 0.8rem;
+}
+
+.tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--back);
+}
+
+.tile img,
+.tile canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.tile .bar {
+  position: absolute;
+  left: 4%;
+  bottom: 4%;
+  padding-bottom: 0.15rem;
+  border-bottom: 3px solid #fff;
+  font-size: 0.8rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: #fff;
+  text-shadow: 0 0 3px #000, 0 0 6px #000;
+  filter: drop-shadow(0 0 1px #000);
+}
+
+.pair figcaption {
+  margin-top: 0.3rem;
+  font-size: 0.85rem;
+  color: var(--quiet);
+}
+
+#microscope h2,
 #sources h2 {
   margin-bottom: 1rem;
   font-size: 1.7rem;
@@ -396,6 +482,12 @@ li + li {
     grid-template-columns: 1fr;
   }
 
+  /* One above the other: side by side they would be too small to compare. */
+  .pair {
+    grid-template-columns: 1fr;
+    max-width: 24rem;
+  }
+
   .hold {
     align-items: end;
     padding-bottom: 1rem;
@@ -420,6 +512,11 @@ li + li {
 
   .numbers dt {
     font-size: 0.85rem;
+  }
+
+  .play .note {
+    margin-top: 0.25rem;
+    font-size: 0.8rem;
   }
 
   .play input {
@@ -460,6 +557,10 @@ li + li {
 
   .numbers > div {
     padding: 0.1rem 0;
+  }
+
+  .play .note {
+    font-size: 0.76rem;
   }
 
   .play .simplified {

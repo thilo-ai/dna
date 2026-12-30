@@ -1,12 +1,12 @@
 // Scale 3, micrometres: one gap in the bone, filled with marrow cells and opened towards the camera.
 import {
-  BackSide, CircleGeometry, Group, LatheGeometry, Matrix4, PlaneGeometry, Quaternion, Vector2, Vector3, type BufferGeometry, type Material,
+  BackSide, CircleGeometry, Group, LatheGeometry, Matrix4, Mesh, PlaneGeometry, Quaternion, Vector2, Vector3, type BufferGeometry, type Material,
 } from 'three'
 import { glow, inner, matte } from '../look.ts'
 import { viewAt } from '../path.ts'
 import { CELL, FAT_CELL, NUCLEUS, RED_CELL, RED_CELL_THICKNESS, STRUT_GAP, UM } from '../sizes.ts'
 import { CELL_CENTRE } from './cell.ts'
-import { ballAt, joined, many, pebble, PHONE, random, uneven, type Making } from './kit.ts'
+import { ballAt, joined, many, measure, noise, pebble, PHONE, random, surface, uneven, type Making } from './kit.ts'
 
 interface Ball {
   at: Vector3
@@ -64,6 +64,43 @@ function disc(n: number, around: number): BufferGeometry {
   return new LatheGeometry(profile, around)
 }
 
+/** Half the width of the macrophage's body in micrometres, without its arms. Drawn by eye. */
+const MACROPHAGE = 12
+const MACROPHAGE_COLOR = '#9ec4b4'
+/** From the cell we fly to towards the macrophage it leans on: to the side and a little behind, out of the camera's way. */
+const TO_MACROPHAGE = new Vector3(0.86, -0.42, -0.28).normalize()
+
+/** The smaller of two distances, rounded off where they are close: two shapes melt into one. */
+const melt = (a: number, b: number, soft: number) => {
+  const h = Math.max(soft - Math.abs(a - b), 0) / soft
+  return Math.min(a, b) - (h * h * soft) / 4
+}
+
+/**
+ * A macrophage: a large soft cell whose arms reach out between the young cells around it. Where a cell lies against it,
+ * it gives way, so every cell sits in a hollow of its own.
+ */
+function* macrophage(at: Vector3, cells: Vector3[], cellR: number, arms: Vector3[]): Generator<void, BufferGeometry, void> {
+  const length = MACROPHAGE + 1.75 * cellR
+  const field = (x: number, y: number, z: number) => {
+    const [px, py, pz] = [x - at.x, y - at.y, z - at.z]
+    let d = Math.sqrt(px * px + py * py + pz * pz) - MACROPHAGE * (0.93 + 0.14 * noise(x * 0.11 + 7, y * 0.11, z * 0.11 + 3))
+    for (const way of arms) {
+      const t = Math.min(length, Math.max(0, px * way.x + py * way.y + pz * way.z))
+      const [ax, ay, az] = [px - way.x * t, py - way.y * t, pz - way.z * t]
+      d = melt(d, Math.sqrt(ax * ax + ay * ay + az * az) - (3.4 - 2.1 * (t / length)), 4)
+    }
+    for (const c of cells) {
+      const [cx, cy, cz] = [x - c.x, y - c.y, z - c.z]
+      d = -melt(-d, Math.sqrt(cx * cx + cy * cy + cz * cz) - cellR - 0.25, 1.1)
+    }
+    return d
+  }
+  const reach = length + 3
+  const grid = yield* measure(field, [at.x - reach, at.y - reach, at.z - reach], [at.x + reach, at.y + reach, at.z + reach], PHONE ? 1.1 : 0.7, 3)
+  return yield* surface(grid, 0, -1)
+}
+
 export function* marrow(): Making {
   const rand = random(21)
   const gap = STRUT_GAP / UM / 2
@@ -76,12 +113,40 @@ export function* marrow(): Making {
   const eyes = wayOfCamera()
   const step = new Vector3()
 
-  /** Nothing may touch the camera or stand between it and the cell it flies to. */
+  // An island: young red cells grow around a macrophage. The cell we fly to is one of them and lies against it. Seven stand
+  // in a ring that the camera sees from the front, six more behind it. The side towards the camera stays open.
+  const outwards = TO_MACROPHAGE.clone().negate()
+  const front = new Vector3(0, 0, 1).addScaledVector(outwards, -outwards.z).normalize()
+  const across = new Vector3().crossVectors(front, outwards)
+  const ring = MACROPHAGE + 0.85 * cellR
+  const home = target.clone().addScaledVector(TO_MACROPHAGE, ring)
+  const wayAt = (around: number, behind: number) =>
+    new Vector3()
+      .addScaledVector(outwards, Math.cos(around) * Math.cos(behind))
+      .addScaledVector(across, Math.sin(around) * Math.cos(behind))
+      .addScaledVector(front, -Math.sin(behind))
+  const turn7 = (2 * Math.PI) / 7
+  const island = [
+    ...[1, 2, 3, 4, 5, 6].map((i) => wayAt(i * turn7, 0)),
+    ...[0, 1, 2, 3, 4].map((i) => wayAt(((i + 0.5) * 2 * Math.PI) / 5, Math.PI / 4)),
+    wayAt(0, Math.PI / 2),
+  ].map((way) => home.clone().addScaledVector(way, ring))
+  /** The macrophage's arms reach out through the gaps of the ring. */
+  const arms = [0, 1, 2, 3, 4, 5, 6].map((i) => wayAt((i + 0.5) * turn7, 0.1))
+  pack.add({ at: home, radius: MACROPHAGE })
+  for (const at of island) pack.add({ at, radius: cellR })
+
+  /** Nothing may touch the camera or stand between it and the cell it flies to, or in front of the island. */
   const clear = (at: Vector3, radius: number) =>
     eyes.every((eye) => {
-      step.subVectors(target, eye)
-      const k = Math.min(1, Math.max(0, ((at.x - eye.x) * step.x + (at.y - eye.y) * step.y + (at.z - eye.z) * step.z) / step.lengthSq()))
-      return at.distanceTo(step.multiplyScalar(k).add(eye)) > radius + 3 + (cellR + 1) * k
+      const off = (to: Vector3) => {
+        step.subVectors(to, eye)
+        const k = Math.min(1, Math.max(0, ((at.x - eye.x) * step.x + (at.y - eye.y) * step.y + (at.z - eye.z) * step.z) / step.lengthSq()))
+        return [at.distanceTo(step.multiplyScalar(k).add(eye)), k]
+      }
+      const [toCell, k] = off(target)
+      const [toIsland, j] = off(home)
+      return toCell > radius + 3 + (cellR + 1) * k && toIsland > radius + 3 + (ring + cellR) * j
     })
   const place = (at: Vector3, radius: number, found: Vector3[]) => {
     if (at.length() > gap - radius || !pack.fits({ at, radius }) || !clear(at, radius)) return
@@ -90,7 +155,7 @@ export function* marrow(): Making {
   }
 
   const fat: Vector3[] = []
-  const cells: Vector3[] = []
+  const cells: Vector3[] = [...island]
   const red: Vector3[] = []
   // Loose cells in front, in layers with space between them. The near layers pass quickly, the far ones slowly.
   for (const z of [16, 34, 58, 88, 124, 165, 210]) {
@@ -189,6 +254,10 @@ export function* marrow(): Making {
     many(faces, keep(matte('#e2b3ab', { haze, side: 2, edge: 0, grain: [5, 0.4], shade: `0.5 + 0.5 * smoothstep(${nucleusR.toFixed(3)}, 0.95, length(p - 0.12))` })), opened),
     many(pebble(8, 6, 0.2).scale(nucleusR, nucleusR, nucleusR).translate(0.12, 0.12, 0.12), keep(matte('#6f63ad', { haze, grain: [6, 0.5] })), opened),
   )
+
+  yield
+  const eater = new Mesh(yield* macrophage(home, [target, ...island], cellR, arms), keep(matte(MACROPHAGE_COLOR, { haze, edge: 0.45, grain: [1.6, 0.28] })))
+  group.add(eater)
 
   const blood = keep(matte('#bf4740', { haze }))
   const isClose = (p: Vector3) => p.length() < 75 || (p.z > 0 && Math.hypot(p.x, p.y) < 40 + p.z * 0.4)

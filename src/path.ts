@@ -4,15 +4,15 @@ import {
   chainLine, CHAIN_STEP, CORE_BP, CORE_MIDDLE, FOCUS, HISTONES, LINKER_MIDDLE, PAIR, place, REPEAT_BP, strandPoints, TARGET_ACROSS, TARGET_ALONG, TARGET_AXIS, TARGET_BACK,
   TARGET_CENTRE,
 } from './dna.ts'
-import { MAN, NM, NUCLEUS, UM } from './sizes.ts'
+import { CREST_THICKNESS, MAN, NM, NUCLEUS, UM } from './sizes.ts'
 
 /** The body is turned so that the camera reaches the hip bone from its outer side. */
 export const BODY_TURN = (-50 * Math.PI) / 180
 const Y = new Vector3(0, 1, 0)
 export const inBody = (x: number, y: number, z: number) => new Vector3(x, y, z).applyAxisAngle(Y, BODY_TURN)
 
-/** Where the end of the journey is inside the man, in metres from the floor between his feet. */
-export const HIP = new Vector3(MAN.crestBreadth / 2 - 0.00845, MAN.crestHeight - 0.00845, 0.035)
+/** Where the end of the journey is inside the man, in metres from the floor between his feet: in the middle of the rim of his hip bone, at its thickest point. */
+export const HIP = new Vector3(MAN.crestBreadth / 2 - CREST_THICKNESS / 2, MAN.crestHeight - CREST_THICKNESS / 2, 0.035)
 /** From the A–T pair to the centre of the nucleus. */
 export const NUCLEUS_CENTRE = new Vector3(0, 0, -0.34 * (NUCLEUS / 2))
 
@@ -40,8 +40,11 @@ const NUCLEOSOME_FROM = TARGET_AXIS.clone()
   .addScaledVector(TARGET_BACK.clone().applyAxisAngle(TARGET_AXIS, degrees(-12)), Math.sin(degrees(80)))
 const NUCLEOSOME_UP = tilted(TARGET_AXIS.clone().projectOnPlane(NUCLEOSOME_FROM).normalize(), NUCLEOSOME_FROM, 14)
 
-/** From the side of the double helix, where no other part of the chain is in the way. It rises from left to right. */
-const HELIX_FROM = new Vector3(0.1, -0.2, 1).projectOnPlane(TARGET_ALONG).normalize()
+/**
+ * From the side of the double helix, where no other part of the chain is in the way, and a little from above its base pairs:
+ * seen exactly from the side, the two or three hydrogen bonds of a pair would lie behind each other. It rises from left to right.
+ */
+const HELIX_FROM = new Vector3(0.1, -0.2, 1).projectOnPlane(TARGET_ALONG).normalize().multiplyScalar(Math.cos(degrees(24))).addScaledVector(TARGET_ALONG, Math.sin(degrees(24)))
 const HELIX_UP = tilted(TARGET_ALONG, HELIX_FROM, 38)
 /** Straight down the helix: the pair lies flat in the picture, turned so that it suits a phone and a wide screen. */
 const PAIR_UP = tilted(TARGET_ACROSS, TARGET_ALONG, 50)

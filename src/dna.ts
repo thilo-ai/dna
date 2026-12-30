@@ -1,6 +1,6 @@
 // The chain of DNA in nanometres: measured nucleosomes (1AOI), joined by copies of the measured double helix (1BNA).
 import { Matrix4, Vector3 } from 'three'
-import { CORE_PAIRS, HELIX_PAIRS, HISTONE_CHAINS, lay, middleOf, moved, screwOf, turnAround, type Element, type Pair } from './structures.ts'
+import { CORE_PAIRS, HELIX_PAIRS, HISTONE_CHAINS, lay, letter, middleOf, moved, screwOf, turnAround, type Element, type Pair } from './structures.ts'
 
 // ---- One nucleosome and the DNA to the next one, in the coordinates of 1AOI.
 
@@ -171,6 +171,15 @@ export function bondsOf(points: Vector3[]): [number, number][] {
   for (let i = 0; i < points.length; i++)
     for (let j = i + 1; j < points.length; j++) if (points[i].distanceToSquared(points[j]) < BOND * BOND) bonds.push([i, j])
   return bonds
+}
+
+/** The atoms that the hydrogen bonds of a base pair join: two bonds between A and T, three between G and C. */
+const HYDROGEN = { A: [['N6', 'O4'], ['N1', 'N3']], G: [['O6', 'N4'], ['N1', 'N3'], ['N2', 'O2']] }
+
+/** The hydrogen bonds of a base pair, each from an atom of the larger base to an atom of the smaller one. */
+export function hydrogenBonds(pair: Pair): [Vector3, Vector3][] {
+  const [large, small] = letter(pair[0]) === 'A' || letter(pair[0]) === 'G' ? pair : [pair[1], pair[0]]
+  return HYDROGEN[letter(large) as 'A' | 'G'].map(([from, to]) => [large.atoms.get(from)!, small.atoms.get(to)!])
 }
 
 /** Every atom of the pair that is in the file. X-rays do not show the hydrogens, so there are none. */
