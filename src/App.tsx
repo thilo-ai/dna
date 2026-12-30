@@ -293,6 +293,9 @@ export function App() {
           <a href="https://thilo-ai.com">Thilo-AI</a>.
         </p>
         <p>
+          The code of this site is open source (MIT license): <a href="https://github.com/thilo-ai/dna">github.com/thilo-ai/dna</a>
+        </p>
+        <p>
           The way of drawing is inspired by <a href="https://github.com/Aaryan1524/Visualize">Visualize</a> by{' '}
           <a href="https://github.com/Aaryan1524">Aaryan1524</a> (MIT license).
         </p>
