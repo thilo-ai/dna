@@ -23,6 +23,13 @@ export interface Journey {
   draw(t: number): number
   /** Draws the model that the visitor plays with. `handles` are the places on the screen where the strands can be held. */
   drawModel(posture: Posture): { distance: number; handles?: Handles }
+  /**
+   * Draws the picture of the journey at t once more into a square canvas of its own, `field` metres wide, to stand beside a
+   * photo of the same width. `shift` moves the middle of the picture, in widths of it, and `from` is another side to look from
+   * than on the journey. The picture on the screen has to be drawn again afterwards. Answers false as long as the scenes are
+   * still being built.
+   */
+  still(into: HTMLCanvasElement, t: number, field: number, shift?: [number, number], from?: Vector3): boolean
   /** Draws with fewer pixels from now on, because the pictures come too slowly. */
   faster(): void
   dispose(): void
@@ -119,6 +126,24 @@ export function createJourney(canvas: HTMLCanvasElement, changed: () => void): J
     setFrame((cssWidth / 2 + x) * ratio, (height / 2 - y) * ratio, height * ratio, ratio)
   }
 
+  /** Puts every scene where the camera sees it from `eye`, and makes it as see-through as it is on the journey at the distance `faded`. */
+  const place = (eye: Vector3, distance: number, faded: number, pixelsHigh: number) => {
+    // The camera stays at zero and one unit is the distance to the middle of the picture.
+    // So the numbers are small at every scale and no scene has to be swapped for another.
+    if (toy) toy.group.visible = false
+    let walled = false
+    for (const s of [...scenes].reverse()) {
+      const pixels = (s.size / distance) * pixelsHigh
+      s.group.visible = !walled && pixels > 1.5
+      s.group.quaternion.identity()
+      s.group.scale.setScalar(s.unit / distance)
+      s.group.position.copy(eye).multiplyScalar(-1 / distance)
+      for (const f of s.fades) fade(f, faded)
+      // Inside a closed wall nothing beyond it can be seen.
+      if (s.wall && eye.distanceTo(s.wall.centre) < s.wall.radius * 0.995) walled = true
+    }
+  }
+
   return {
     resize(width, h, rooms, forModel) {
       height = h
@@ -147,22 +172,41 @@ export function createJourney(canvas: HTMLCanvasElement, changed: () => void): J
       rig.quaternion.copy(camera.quaternion)
       setLight(t)
 
-      // The camera stays at zero and one unit is the distance to the middle of the picture.
-      // So the numbers are small at every scale and no scene has to be swapped for another.
-      if (toy) toy.group.visible = false
-      let walled = false
-      for (const s of [...scenes].reverse()) {
-        const pixels = (s.size / distance) * height
-        s.group.visible = !walled && pixels > 1.5
-        s.group.quaternion.identity()
-        s.group.scale.setScalar(s.unit / distance)
-        s.group.position.copy(eye).multiplyScalar(-1 / distance)
-        for (const f of s.fades) fade(f, view.distance)
-        // Inside a closed wall nothing beyond it can be seen.
-        if (s.wall && eye.distanceTo(s.wall.centre) < s.wall.radius * 0.995) walled = true
-      }
+      place(eye, distance, view.distance, height)
       renderer.render(world, camera)
       return distance
+    },
+    still(into, t, field, shift = [0, 0], from) {
+      if (scenes.length < SCENES.length) return false
+      // It is drawn into a corner of the same canvas and copied from there at once: no second set of shaders is needed.
+      const ratio = renderer.getPixelRatio()
+      const side = Math.min(cssWidth, cssHeight, Math.ceil(into.width / ratio))
+      const view = viewAt(t)
+      const distance = field / (2 * Math.tan((FOV * Math.PI) / 360))
+      const towards = from ?? view.from
+      turn.lookAt(towards, origin, view.up)
+      camera.quaternion.setFromRotationMatrix(turn)
+      camera.aspect = 1
+      camera.clearViewOffset()
+      rig.quaternion.copy(camera.quaternion)
+      setLight(t)
+      setFrame((side / 2) * ratio, (side / 2) * ratio, side * ratio, ratio)
+      const eye = view.look
+        .clone()
+        .addScaledVector(new Vector3(1, 0, 0).applyQuaternion(camera.quaternion), shift[0] * field)
+        .addScaledVector(new Vector3(0, 1, 0).applyQuaternion(camera.quaternion), shift[1] * field)
+        .addScaledVector(towards, distance)
+      place(eye, distance, view.distance, side)
+      renderer.setViewport(0, 0, side, side)
+      renderer.setScissor(0, 0, side, side)
+      renderer.setScissorTest(true)
+      renderer.render(world, camera)
+      renderer.setScissorTest(false)
+      renderer.setViewport(0, 0, cssWidth, cssHeight)
+      camera.aspect = cssWidth / cssHeight
+      const pixels = Math.round(side * ratio)
+      into.getContext('2d')?.drawImage(canvas, 0, canvas.height - pixels, pixels, pixels, 0, 0, into.width, into.height)
+      return true
     },
     drawModel({ pack, open, yaw, pitch }) {
       drawnAt = performance.now()

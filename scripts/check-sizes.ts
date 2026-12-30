@@ -9,7 +9,7 @@ import { BEADS, lengthsAt, outlineAt, pieceAt, placeAt, threadAt } from '../src/
 import { modelDistances, tiltFor } from '../src/posture.ts'
 import { distanceAt, KEYS, RESTS_FROM, SUBJECTS, viewAt } from '../src/path.ts'
 import { FOV, metresPerPixel, ticks } from '../src/ruler.ts'
-import { body } from '../src/scenes/body.ts'
+import { body, rimOf, vertebrae } from '../src/scenes/body.ts'
 import { cell } from '../src/scenes/cell.ts'
 import { finish } from '../src/scenes/kit.ts'
 import { nucleus } from '../src/scenes/nucleus.ts'
@@ -28,6 +28,10 @@ const box = new Box3().setFromObject(man.group.children[0].children[0], true)
 check('man, height in m', box.max.y - box.min.y, size.MAN.stature, 0.012)
 const rim = new Box3().setFromObject(man.group.children[0].children[1], true)
 check('hip bone rim, top above the floor in m', rim.max.y + size.MAN.crestHeight - size.CREST_THICKNESS / 2, size.MAN.crestHeight, 0.002)
+const thickness = rimOf(1).rim
+check('hip bone rim, thickest in mm', Math.max(...thickness) / size.MM, size.CREST_THICKNESS / size.MM, 0.01)
+check('hip bone rim, thinnest in mm', Math.min(...thickness) / size.MM, Math.min(...size.RIM_PROFILE) / size.MM, 0.2)
+check('vertebrae', vertebrae().length, 24, 0)
 for (const [scene, wanted] of [[finish(cell()), size.CELL], [finish(nucleus()), size.NUCLEUS]] as const) {
   let width = 0
   scene.group.traverse((o) => {
@@ -51,6 +55,15 @@ const flat = wound.map((p) => p.clone().sub(centre).projectOnPlane(TARGET_AXIS))
 check('1AOI, radius of the coil in nm', flat.slice(9, 137).reduce((s, p) => s + p.length(), 0) / 128, 4.12, 0.02)
 let turned = 0
 for (let i = 1; i < CORE_BP; i++) turned += Math.atan2(flat[i - 1].clone().cross(flat[i]).dot(TARGET_AXIS), flat[i - 1].dot(flat[i]))
+check('1AOI, turns of the DNA around the histones, counted from base pair to base pair', Math.abs(turned) / (2 * Math.PI), 1.8, 0.06)
+const outer = REPEAT.slice(0, CORE_BP)
+  .flatMap((pair) => pair.flatMap((r) => [...r.atoms.values()].map((p) => p.clone().applyMatrix4(here).sub(centre).projectOnPlane(TARGET_AXIS))))
+  .filter((p) => p.length() > 4.8)
+let widest = 0
+outer.forEach((p, i) => {
+  for (let j = i + 1; j < outer.length; j++) widest = Math.max(widest, p.distanceTo(outer[j]))
+})
+check('1AOI, width across the outermost atoms of the DNA in nm', widest, 11.3, 0.1)
 check('1AOI, the coil is left-handed (-1)', Math.sign(turned * wound[CORE_BP - 1].clone().sub(wound[0]).dot(TARGET_AXIS)), -1, 0)
 
 // Moving the pieces must not change them: compare distances between atoms with those in the files.
@@ -77,6 +90,19 @@ for (let k = 1; k <= 4; k++) {
 }
 // Two double helices touch at about 2. The turns of the coil itself are 2.4 to 2.8 apart.
 check('closest two parts of the chain, middle to middle in nm', nearest, 2.5, 0.3)
+// The straight chain: how wide its zigzag is, and how much shorter than the DNA in it.
+const straight = (s: number, out = new Vector3()) => out.set(s, 0, 0)
+let fromAxis = 0
+REPEAT.forEach((pair, i) => {
+  const moved = place(0, i < CORE_BP ? CORE_MIDDLE : LINKER_MIDDLE, straight)
+  for (const r of pair)
+    for (const p of r.atoms.values()) {
+      const q = p.clone().applyMatrix4(moved)
+      fromAxis = Math.max(fromAxis, Math.hypot(q.y, q.z))
+    }
+})
+check('chain: width of the zigzag across its outermost atoms in nm', 2 * fromAxis, 33.9, 0.3)
+check('chain: times shorter than the DNA in it', (REPEAT_BP * RISE_NM) / CHAIN_STEP, 8.3, 0.1)
 const end = middleOf(REPEAT[TARGET]).applyMatrix4(place(0, LINKER_MIDDLE))
 check('the journey ends on the DNA, distance in nm', end.distanceTo(FOCUS), 0, 0.3)
 
@@ -165,6 +191,7 @@ placeAt(beads, 60, last, new Quaternion())
 check('model: wound as in 1AOI, distance across the coil in nm', first.distanceTo(last), middleAt(CORE_BP / 2 - 60).distanceTo(middleAt(CORE_BP / 2 + 60)), 0.01)
 check('model: length at the end of the slider in m', lengthsAt(1).straight, size.DNA_LENGTH, 1e-9)
 check('model: size at the end of the slider in m', lengthsAt(1).packed, size.NUCLEUS, 1e-15)
+check('model: beads on a string, times shorter', lengthsAt(BEADS).straight / lengthsAt(BEADS).packed, 4.4, 0.1)
 for (const pack of [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.75, 1]) {
   const { straight, packed } = lengthsAt(pack)
   console.log(`     slider ${pack}: ${(straight * 1e9).toPrecision(3)} nm of thread, size ${(packed * 1e9).toPrecision(3)} nm, ${(straight / packed).toPrecision(3)} times shorter`)

@@ -30,6 +30,7 @@ export function PackCard({ card }: { card: RefObject<HTMLDivElement | null> }) {
               <dd data-value="shorter" />
             </div>
           </dl>
+          <p className="note">{PLAY.note}</p>
           <input type="range" min="0" max="1" step="0.002" defaultValue="0" aria-label="Pack the DNA" />
           <div className="stages">
             {PLAY.stages.map((stage, i) => (

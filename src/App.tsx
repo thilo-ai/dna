@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Vector3 } from 'three'
 import { createJourney, type Journey } from './journey.ts'
 import type { Room } from './frame.ts'
+import { Microscope } from './Microscope.tsx'
 import { PackCard } from './PackCard.tsx'
 import { KEYS, RESTS_FROM } from './path.ts'
 import { createPlay } from './play.ts'
@@ -39,7 +41,10 @@ export function App() {
     const el = canvas.current!
     let journey: Journey
     try {
-      journey = createJourney(el, () => draw())
+      journey = createJourney(el, () => {
+        draw()
+        drawStills()
+      })
     } catch {
       setBroken(true)
       return
@@ -156,6 +161,34 @@ export function App() {
       before = performance.now()
       frame = requestAnimationFrame(tick)
     }
+    // The stills of our model under "Under the microscope". They are drawn when the visitor comes near them, one at a time,
+    // so that scrolling never waits for all of them. Until every scene is built, the next try comes with the next scene.
+    const stills = [...document.querySelectorAll<HTMLCanvasElement>('canvas[data-still]')]
+    let near = false
+    let stillTimer = 0
+    const drawStills = () => {
+      if (!near || !stills.length || stillTimer) return
+      stillTimer = window.setTimeout(() => {
+        stillTimer = 0
+        const { t, field, right, up, from } = stills[0].dataset
+        const side = from ? new Vector3(...from.split(' ').map(Number)) : undefined
+        if (!journey.still(stills[0], Number(t), Number(field), [Number(right), Number(up)], side)) return
+        stills.shift()
+        draw()
+        drawStills()
+      }, 70)
+    }
+    const nearStills = new IntersectionObserver(
+      (seen) => {
+        if (!seen.some((s) => s.isIntersecting)) return
+        near = true
+        nearStills.disconnect()
+        drawStills()
+      },
+      { rootMargin: '150% 0px' },
+    )
+    const microscope = document.getElementById('microscope')
+    if (microscope) nearStills.observe(microscope)
     const observer = new ResizeObserver(() => {
       measure()
       draw()
@@ -175,6 +208,8 @@ export function App() {
     })
     return () => {
       cancelAnimationFrame(frame)
+      clearTimeout(stillTimer)
+      nearStills.disconnect()
       observer.disconnect()
       removeEventListener('scroll', wake)
       calm.removeEventListener('change', settle)
@@ -216,6 +251,7 @@ export function App() {
           ))}
           <PackCard card={card} />
         </div>
+        <Microscope withModel={!broken} />
         <section id="sources">
           <h2>Sizes and sources</h2>
           <dl>

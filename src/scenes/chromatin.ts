@@ -5,7 +5,7 @@ import { BufferGeometry, Color, Float32BufferAttribute, Group, IcosahedronGeomet
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {
-  bondsOf, chainLine, CHAIN_STEP, CORE_BP, CORE_MIDDLE, FOCUS, HISTONES, LINKER_MIDDLE, middleAt, place, REPEAT, REPEAT_BP, smooth, strand, strandPoints, TARGET,
+  bondsOf, chainLine, CHAIN_STEP, CORE_BP, CORE_MIDDLE, FOCUS, HISTONES, hydrogenBonds, LINKER_MIDDLE, middleAt, place, REPEAT, REPEAT_BP, smooth, strand, strandPoints, TARGET,
 } from '../dna.ts'
 import { HELIX, NM, VAN_DER_WAALS } from '../sizes.ts'
 import { letter, type Element, type Letter, type Residue } from '../structures.ts'
@@ -34,7 +34,7 @@ const START: Stops = [[1.25e-5, 0], [6e-6, 1]]
 const END: Stops = [[8e-9, 1], [3.9e-9, 0]]
 /** The plain shapes lie over the detailed ones like a skin. First the detail comes up under it, then the skin slowly dissolves. */
 const [HIDDEN, READY, BARE] = [1.05e-7, 7.5e-8, 3e-8]
-/** At the nucleosome a faint sleeve is left around the DNA, so that its two turns are easy to follow. It goes on the way to the double helix. */
+/** At the nucleosome a faint sleeve is left around the DNA, so that its path, not quite two turns, is easy to follow. It goes on the way to the double helix. */
 const SLEEVE: Stops = [[2.8e-8, 0.36], [2.25e-8, 0.36], [1.56e-8, 0]]
 /** The same once more, where the double helix is made of atoms: they come up under the strands and bases, which then dissolve. */
 const [ATOMS_HIDDEN, ATOMS_READY, ATOMS_BARE] = [2.25e-8, 2.05e-8, 1.56e-8]
@@ -42,6 +42,8 @@ const [ATOMS_HIDDEN, ATOMS_READY, ATOMS_BARE] = [2.25e-8, 2.05e-8, 1.56e-8]
 export const STRAND = 0.15
 /** Where the atoms are drawn, the strand is only a thin line through the phosphorus atoms. */
 const THIN = 0.06
+const HYDROGEN_RADIUS = 0.016
+export const HYDROGEN_COLOR = '#ffe27a'
 
 /** A soft skin around atoms: the sum of one round hill per atom, measured on a grid. */
 function skin(atoms: Vector3[], step: number, soft: number): Grid {
@@ -311,6 +313,19 @@ export function* chromatin(): Making {
   const atom = paint('#ffffff', atomStops)
   for (const { places, colors } of Object.values(byElement)) atoms.add(many(ball, atom, places, colors))
   atoms.add(sticks(rods, BOND_RADIUS, paint(DNA, atomStops), 8))
+  // The hydrogen bonds between the two bases of every pair, two or three, as rows of short pieces. They are thicker than on the
+  // last stop, where the camera is five times closer.
+  const dashes: [Vector3, Vector3][] = []
+  for (const pair of REPEAT.slice(CORE_BP, REPEAT_BP))
+    for (const [a, b] of hydrogenBonds(pair)) {
+      const [start, end] = [a.clone().lerp(b, 0.2), b.clone().lerp(a, 0.2)]
+      for (let i = 0; i < 3; i++) dashes.push([start.clone().lerp(end, i / 3 + 0.03), start.clone().lerp(end, i / 3 + 0.3)])
+    }
+  const yellow = paint(HYDROGEN_COLOR, atomStops, { edge: 0.2, rim: 0.8 })
+  // They shine a little by themselves, so that they stand out from the atoms around them.
+  yellow.emissive.set(HYDROGEN_COLOR)
+  yellow.emissiveIntensity = 0.45
+  atoms.add(sticks(dashes, HYDROGEN_RADIUS, yellow, 8))
   chain.add(atoms, shown(thin.build(), paint('#ffffff', atomStops, colored)))
 
   // Other chains behind the one we follow. Their line keeps clear of it.

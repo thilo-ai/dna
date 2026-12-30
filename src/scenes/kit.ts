@@ -105,9 +105,9 @@ export function sticks(pairs: [Vector3, Vector3][], radius: number, material: Ma
   return many(new CylinderGeometry(1, 1, 1, sides, 1, true), material, pairs.map(([a, b]) => between(a, b, radius)))
 }
 
-/** A ball (power 2) or a soft-cornered block (higher powers). */
-export function block(at: [number, number, number], half: [number, number, number], power = 2, turn = 0): BufferGeometry {
-  const geometry = new SphereGeometry(1, 36, 24)
+/** A ball (power 2) or a soft-cornered block (higher powers). Small ones need less `detail`. */
+export function block(at: [number, number, number], half: [number, number, number], power = 2, turn = 0, detail = 1): BufferGeometry {
+  const geometry = new SphereGeometry(1, Math.round(36 * detail), Math.round(24 * detail))
   if (power !== 2) {
     const p = geometry.getAttribute('position')
     for (let i = 0; i < p.count; i++) {
